@@ -116,7 +116,8 @@ struct CompanionView: View {
                 PatchPicker()
                 SessionPracticeCard()
                 if let composition {
-                    Text(composition.title(store.reference)).font(.title2.bold())
+                    Text(composition.title(frozenReference ?? store.reference)).font(.title2.bold())
+                    SessionFocus(comp: composition, reference: frozenReference ?? store.reference, stage: store.state.stage)
                     HStack {
                         Label(frozen == nil ? "Guide actualisable" : "Guide figé pour cette session",systemImage:frozen == nil ? "arrow.trianglehead.2.clockwise.rotate.90" : "lock.fill").font(.caption).foregroundStyle(.mint)
                         Spacer()
@@ -156,8 +157,24 @@ struct CompanionView: View {
                     Text("L’étape sélectionnée et le plan épinglé sont sauvegardés sur cet iPhone.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    ContentUnavailableView("Ton plan à portée de main", systemImage: "pin",
-                                           description: Text("Dans Méta, ouvre une composition et touche Suivre dans Partie."))
+                    Text("Choisir mon plan de partie").font(.title2.bold())
+                    if meta.selection.channel == .live, let feed = meta.currentPublicMeta {
+                        Text("Patch " + (feed.pack.patch ?? "—") + " · " + feed.scope).font(.caption).foregroundStyle(.secondary)
+                        let candidates = feed.pack.data.sorted { ($0.stats?.top_4_percent ?? 0) > ($1.stats?.top_4_percent ?? 0) }
+                        ForEach(candidates.prefix(3)) { comp in
+                            Panel {
+                                Text(comp.title(meta.reference)).font(.headline)
+                                if let stats = comp.stats {
+                                    Text("Top 4 dans " + stats.top_4_percent.formatted(.percent.precision(.fractionLength(1))) +
+                                        " · " + stats.nb_games.formatted() + " plateaux").font(.caption)
+                                }
+                                Button("Suivre cette composition") { store.pinMeta(comp, reference: meta.reference) }.buttonStyle(.bordered)
+                            }
+                        }
+                    } else {
+                        ContentUnavailableView("Aucun plan sélectionné", systemImage: "pin",
+                            description: Text("Ouvre un guide dans Méta et touche Suivre dans Partie."))
+                    }
                 }
             }.padding()
         }.background(hexaNavy).navigationTitle("À côté du PC").navigationBarTitleDisplayMode(.inline)
@@ -166,5 +183,37 @@ struct CompanionView: View {
         .onChange(of: stayAwake) { _, _ in updateIdleTimer() }
         .onChange(of: scenePhase) { _, _ in updateIdleTimer() }
         .onChange(of: store.state.pinnedID) { _, _ in frozen = nil; frozenReference = nil }
+    }
+}
+
+private struct SessionFocus: View {
+    let comp: MetaComp
+    let reference: ReferenceData?
+    let stage: Stage
+    var body: some View {
+        let brief = GuideBrief(comp: comp, reference: reference, stage: stage)
+        VStack(alignment: .leading, spacing: 12) {
+            Label(stage.rawValue + " · " + stage.title, systemImage: "scope")
+                .font(.headline).foregroundStyle(.mint)
+            if let action = brief.checkpoints.first { Text(action).font(.subheadline) }
+            ForEach([("Porteur", brief.primary), ("Première ligne", brief.tank)], id: \.0) { role, key in
+                if let key, let champion = reference?.champion(key: key) {
+                    HStack {
+                        EntryIcon(entry: champion, size: 40)
+                        VStack(alignment: .leading) {
+                            Text(role).font(.caption).foregroundStyle(.secondary)
+                            Text(champion.name).font(.headline)
+                        }
+                        Spacer()
+                        ForEach(Array((comp.units.first { $0.name == key }?.items ?? []).prefix(3).enumerated()), id: \.offset) { _, item in
+                            if let entry = reference?.entries.first(where: { $0.id == "item:" + item }) {
+                                EntryIcon(entry: entry, size: 28).accessibilityHidden(false).accessibilityLabel(entry.name)
+                            }
+                        }
+                    }
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding()
+         .background(.mint.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
     }
 }

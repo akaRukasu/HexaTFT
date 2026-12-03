@@ -1,7 +1,7 @@
 import Foundation
 
 struct OPGGMetaSnapshot: Codable {
-    static let source = URL(string: "https://op.gg/tft/meta-trends/comps")!
+    static let source = URL(string: "https://op.gg/fr/tft/meta-trends/comps")!
     struct Audience: Codable, Hashable {
         let region: String
         let tier: String
@@ -52,30 +52,35 @@ struct OPGGMetaSnapshot: Codable {
     struct Page {
         private let page: OPGGPublicPage
         private let data: [String: Any]
+        private let tables: [String: Any]
         init?(_ html: String) {
             let page = OPGGPublicPage(html)
-            guard let data = page.payload(containing: ["generation", "metadata", "comps", "filters"]),
+            let envelope = page.payload(containing: ["tables", "value"])
+            self.tables = page.object(envelope?["tables"]) ?? [:]
+            guard let data = page.object(envelope?["value"]) ?? page.payload(containing: ["generation", "metadata", "comps", "filters"]),
                   data["status"] as? String == "ready" else { return nil }
             self.page = page
             self.data = data
         }
 
+        var publishedTimestamp: String? { page.object(data["metadata"])?["updatedAt"] as? String }
         var publishedPatch: String? { page.object(data["generation"])?["patch"] as? String }
         var setNumber: String? { (page.object(data["generation"])?["set"] as? Int).map(String.init) }
         var isAnalyzing: Bool { page.object(data["metadata"])?["newPatchAnalyzing"] as? Bool == true }
 
         // OP.GG supplies a patch-specific roster as well as statistics. This can
         // complete the live catalogue while CommunityDragon publishes its build.
-        func reference(branch: String, patch: String) -> ReferenceData? {
+        func reference(branch: String, patch: String, officialPatch: String? = nil) -> ReferenceData? {
             guard publishedPatch == patch, let set = setNumber,
-                  MetaStore.patchNumber(for: branch, set: set) == patch,
+                  (officialPatch == patch || MetaStore.patchNumber(for: branch, set: set) == patch),
+                  patch.split(separator: ".").first.map(String.init) == set,
                   let metadata = page.object(data["metadata"]),
                   metadata["currentPatch"] as? String == patch, !isAnalyzing,
                   let timestamp = metadata["updatedAt"] as? String,
                   let date = OPGGTracker.timestampDate(timestamp), date <= .now.addingTimeInterval(300) else { return nil }
             var entries: [String: ReferenceEntry] = [:]
             for (field, kind) in [("champions", "champion"), ("items", "item"), ("traits", "trait")] {
-                for value in page.resolve(data[field]) as? [Any] ?? [] {
+                for value in page.resolve(tables[field] ?? data[field]) as? [Any] ?? [] {
                     guard let row = page.object(value), let key = row["key"] as? String,
                           let name = row["name"] as? String, !key.isEmpty, !name.isEmpty else { continue }
                     let ability = page.object(row["ability"])
@@ -92,7 +97,7 @@ struct OPGGMetaSnapshot: Codable {
             }
             guard entries.values.contains(where: { $0.kind == "champion" }),
                   entries.values.contains(where: { $0.kind == "item" }) else { return nil }
-            return ReferenceData(version: branch + ".opgg", source: OPGGMetaSnapshot.source.absoluteString,
+            return ReferenceData(version: branch + (officialPatch == nil ? "" : ".tft-" + patch) + ".opgg", source: OPGGMetaSnapshot.source.absoluteString,
                                  retrievedAt: timestamp, entries: entries.values.sorted { $0.id < $1.id })
         }
 
@@ -110,16 +115,23 @@ struct OPGGMetaSnapshot: Codable {
                   let date = OPGGTracker.timestampDate(timestamp), date <= .now.addingTimeInterval(300),
                   let filters = page.object(data["filters"]),
                   let rank = filters["tier"] as? String, let region = filters["region"] as? String,
-                  rank == audience.tier, region == audience.region,
+                  (rank == audience.tier || (audience == .global && rank == "ALL")), region == audience.region,
+                  metadata["archived"] as? Bool != true,
                   let hours = filters["window"] as? Int, hours > 0,
                   let rows = page.resolve(data["comps"]) as? [Any] else { return nil }
             let ids = Set(reference.entries.map(\.id))
             let champs = Set(reference.entries.filter { $0.kind == "champion" }.map { String($0.id.dropFirst(9)) })
-            let comps = rows.compactMap { comp($0, build: branch, audience: audience, ids: ids, champions: champs) }
+            let comps = rows.compactMap { comp($0, build: branch, audience: Audience(region: region, tier: rank), ids: ids, champions: champs) }
             guard !comps.isEmpty, Set(comps.map(\.id)).count == comps.count else { return nil }
             return OPGGMetaSnapshot(pack: MetaPack(data: comps, retrievedAt: timestamp, set: String(set), patch: version),
                                     build: branch, publishedAt: date,
-                                    scope: "\(audience.label) · \(hours) h", audience: audience)
+                                    scope: "\(rank == "ALL" ? "Toutes régions · Tous rangs" : audience.label) · \(hours) h", audience: audience)
+        }
+
+        private func indexed(_ value: Any?, in field: String) -> [String: Any]? {
+            guard let index = value as? Int, let rows = page.resolve(tables[field]) as? [Any],
+                  rows.indices.contains(index) else { return nil }
+            return page.object(rows[index])
         }
 
         private func comp(_ value: Any, build: String, audience: Audience,
@@ -132,11 +144,18 @@ struct OPGGMetaSnapshot: Codable {
                   let count = stats["count"] as? Int, let pick = stats["pickRate"] as? Double,
                   count > 0, (1...8).contains(average), (0...1).contains(top), (0...top).contains(win), (0...1).contains(pick),
                   let roster = page.resolve(row["units"]) as? [Any], (1...28).contains(roster.count) else { return nil }
-            let resolved = roster.compactMap { page.object($0) }
+            let resolved = roster.compactMap { value -> [String: Any]? in
+                guard var unit = page.object(value) else { return nil }
+                if unit["key"] == nil {
+                    guard let champion = indexed(unit["champion"], in: "champions") else { return nil }
+                    unit["key"] = champion["key"]
+                }
+                return unit
+            }
             let units = resolved.compactMap { unit -> MetaUnit? in
                 guard let key = unit["key"] as? String, champions.contains(key) else { return nil }
                 let rawItems = page.resolve(unit["items"]) as? [Any] ?? []
-                let items = rawItems.compactMap { page.object($0)?["key"] as? String }
+                let items = rawItems.compactMap { (page.object($0) ?? indexed($0, in: "items"))?["key"] as? String }
                 guard items.count == rawItems.count, items.allSatisfy({ ids.contains("item:" + $0) }) else { return nil }
                 return MetaUnit(name: key, items: items, star_level: unit["observedStar"] as? Double)
             }

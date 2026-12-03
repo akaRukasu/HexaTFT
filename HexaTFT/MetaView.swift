@@ -67,7 +67,7 @@ struct MetaView: View {
                         Badge(text: "SET " + (meta.experimental?.entries.first?.set ?? "—"), color: hexaGold)
                         if let revision = meta.experimental?.version { Badge(text: "BUILD " + revision, color: .mint) }
                     } else {
-                        Badge(text: "SET " + (meta.pack?.set ?? "—"), color: hexaGold)
+                        Badge(text: "SET " + ((meta.selection.channel == .live ? meta.officialPatch?.split(separator: ".").first.map(String.init) : nil) ?? meta.pack?.set ?? "—"), color: hexaGold)
                         if meta.selection.channel == .live, meta.detectedPatch == nil, let build = meta.euwVersion {
                             Badge(text: "BUILD " + build, color: hexaGold)
                         } else {
@@ -116,7 +116,7 @@ struct MetaView: View {
     private var observations: some View {
         let snapshot = meta.radar
         let catalogue = meta.catalogue(for: snapshot)
-        let compatible = snapshot.matches(store.reference)
+        let compatible = !meta.awaitingOfficialCatalogue && snapshot.patch == meta.live?.pack.patch && snapshot.matches(store.reference)
         let published = meta.currentPublicMeta
         let readings = sort.readings(snapshot.readings.filter {
             $0.matches(query) && (provider == nil || $0.provider == provider)
@@ -149,7 +149,7 @@ struct MetaView: View {
                 Picker("Population", selection: Binding(get: { meta.publicMetaAudience }, set: { audience in
                     Task { await changeAudience(audience) }
                 })) {
-                    Text("Global · Platine+").tag(OPGGMetaSnapshot.Audience.global)
+                    Text("Global").tag(OPGGMetaSnapshot.Audience.global)
                     Text(localAudience.label).tag(localAudience)
                 }.pickerStyle(.segmented).disabled(meta.refreshing)
             }

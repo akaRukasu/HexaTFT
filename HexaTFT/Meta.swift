@@ -168,6 +168,18 @@ struct MetaPack: Codable {
 }
 @MainActor final class MetaStore: ObservableObject {
     struct RefreshServices {
+        var latestOfficialPatch: () async -> String? = { nil }
+        static var production: Self {
+            var services = Self()
+            services.latestOfficialPatch = {
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["HEXA_META_OFFLINE_TEST"] == "1" { return nil }
+                #endif
+                let news = await RiotNewsStore.fetch("game-updates")
+                return news?.articles.compactMap(\.patchNumber).max { $0.compare($1, options: .numeric) == .orderedAscending }
+            }
+            return services
+        }
         var liveEUW: () async throws -> String = {
             #if DEBUG
             if let build = ProcessInfo.processInfo.environment["HEXA_EUW_BUILD_FIXTURE"] { return build }
@@ -211,10 +223,12 @@ struct MetaPack: Codable {
     private var loadedRadarCursors: Set<String> = []
     let context: UltimateContext?
     private let directory: URL
+    @Published private(set) var officialPatch: String?
+    private var officialChecked: Date?
     private var lastAttempt: Date?
     private var lastReferenceAttempt: (branch: String, date: Date)?
 
-    init(directory: URL? = nil, refreshServices: RefreshServices = RefreshServices()) {
+    init(directory: URL? = nil, refreshServices: RefreshServices = .production) {
         self.refreshServices = refreshServices
         self.directory = directory ?? URL.applicationSupportDirectory.appendingPathComponent("HexaTFT")
         experimental = Self.bundle("pbe-reference")
@@ -224,6 +238,7 @@ struct MetaPack: Codable {
             live = PatchSnapshot(pack: livePack, reference: Self.bundle("live-reference"), provider: "Riot · CommunityDragon")
         }
         feedURL = DragonFeed.bundledEndpoint("HexaMetaService")
+        officialPatch = read("tft-official-patch.json")
         publicMeta = read("opgg-meta.json")
         if let audience: OPGGMetaSnapshot.Audience = read("opgg-meta-audience.json") { publicMetaAudience = audience }
         #if DEBUG
@@ -266,7 +281,7 @@ struct MetaPack: Codable {
             archives = Self.loadBundledSnapshot(packName:"meta",referenceName:"reference").map { [$0] } ?? []
             experimental = Self.bundle("pbe-reference")
             experimentalHistory = []
-            selection = PatchSelection(); publicMeta = nil; publicMetaAudience = .global
+            selection = PatchSelection(); officialPatch = nil; publicMeta = nil; publicMetaAudience = .global
         }
         #endif
     }
@@ -334,7 +349,12 @@ struct MetaPack: Codable {
     }
     private var pbeCatalogueVersion: String?
     private var pbeCatalogue: [MetaComp] = []
+    var awaitingOfficialCatalogue: Bool {
+        guard let officialPatch else { return false }
+        return officialPatch != live?.pack.patch
+    }
     var editorialComps: [MetaComp] {
+        if selection.channel == .live && awaitingOfficialCatalogue { return [] }
         if selection.channel == .pbe, let reference {
             if pbeCatalogueVersion != reference.version {
                 pbeCatalogue = LiveGuideCatalogue.experimentalGuides(reference: reference)
@@ -347,6 +367,7 @@ struct MetaPack: Codable {
         return LiveGuideCatalogue.guides.filter { LiveGuideCatalogue.isCompatible($0, with: reference) }
     }
     var comps: [MetaComp] {
+        if selection.channel == .live && awaitingOfficialCatalogue { return [] }
         let entries = selection.channel == .pbe ? activePBECatalogue?.pack.data : pack?.data
         let published = selection.channel == .live ? currentPublicMeta?.pack.data ?? [] : []
         return ((entries ?? []) + published).sorted { ($0.stats?.avg_placement ?? .infinity) < ($1.stats?.avg_placement ?? .infinity) }
@@ -354,6 +375,7 @@ struct MetaPack: Codable {
 
     var currentPublicMeta: OPGGMetaSnapshot? {
         guard let publicMeta, let reference = live?.reference,
+              officialPatch == nil || publicMeta.pack.patch == officialPatch,
               (publicMeta.audience ?? .global) == publicMetaAudience,
               publicMeta.pack.set == reference.entries.first?.set,
               publicMeta.pack.patch == live?.pack.patch,
@@ -363,6 +385,7 @@ struct MetaPack: Codable {
     }
 
     var detectedPatch: String? {
+        if let officialPatch { return officialPatch }
         guard let euwVersion else { return live?.pack.patch }
         let branch = euwVersion.split(separator: ".").prefix(2).joined(separator: ".")
         if live?.reference?.version.hasPrefix(branch + ".") == true, let patch = live?.pack.patch { return patch }
@@ -469,12 +492,31 @@ struct MetaPack: Codable {
             guard branch.range(of: #"^[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil else {
                 throw DataIssue.invalid("Riot n’a pas fourni de version EUW exploitable.")
             }
+            if retryReference || officialChecked.map({ Date().timeIntervalSince($0) >= 60 }) != false {
+                officialChecked = .now
+                if let patch = await refreshServices.latestOfficialPatch(),
+                   officialPatch.map({ patch.compare($0, options: .numeric) != .orderedAscending }) != false {
+                    officialPatch = patch
+                    try? save(patch, to: "tft-official-patch.json")
+                }
+            }
+            try Task.checkCancellation()
             let current = live
             let currentBranch = current?.reference?.version.split(separator: ".").prefix(2).joined(separator: ".")
             let needsReference = currentBranch != branch || current?.reference?.version.hasSuffix(".opgg") == true
             let mayRetryReference = retryReference || lastReferenceAttempt?.branch != branch ||
                 lastReferenceAttempt.map({ Date().timeIntervalSince($0.date) >= 300 }) == true
-            if needsReference && mayRetryReference {
+            let result = await publicResult
+            try Task.checkCancellation()
+            let newerRoster = current?.provider == "OP.GG" && result?.publishedTimestamp != current?.reference?.retrievedAt
+            let needsTFTCatalogue = hasPendingLiveBuild || newerRoster || current?.pack.patch != officialPatch || current?.pack.set != result?.setNumber
+            if needsTFTCatalogue, let patch = officialPatch, let result,
+               let reference = result.reference(branch: branch, patch: patch, officialPatch: patch),
+               let snapshot = result.snapshot(reference: reference, branch: branch, patch: patch, audience: audience),
+               acceptsPublicMeta(snapshot) {
+                try install(PatchSnapshot(pack: MetaPack(data: [], retrievedAt: reference.retrievedAt,
+                    set: snapshot.pack.set, patch: patch), reference: reference, provider: "OP.GG"))
+            } else if needsReference && mayRetryReference {
                 lastReferenceAttempt = (branch, .now)
                 do {
                     let reference = try await refreshServices.reference(branch)
@@ -483,7 +525,10 @@ struct MetaPack: Codable {
                           !set.isEmpty, reference.entries.allSatisfy({ $0.set == set }) else {
                         throw DataIssue.invalid("Le référentiel ne correspond pas au build EUW.")
                     }
-                    let patch = Self.patchNumber(for: branch, set: reference.entries.first?.set)
+                    guard officialPatch == nil || officialPatch?.split(separator: ".").first.map(String.init) == set else {
+                        throw DataIssue.invalid("Le catalogue disponible appartient au set précédent.")
+                    }
+                    let patch = officialPatch ?? Self.patchNumber(for: branch, set: set)
                     let pack = MetaPack(data: [], retrievedAt: Date().ISO8601Format(), set: reference.entries.first?.set, patch: patch)
                     try install(PatchSnapshot(pack: pack, reference: reference, provider: "Riot · CommunityDragon"))
                 } catch {
@@ -491,7 +536,6 @@ struct MetaPack: Codable {
                     message = "Le référentiel du nouveau build EUW est en cours de publication."
                 }
             }
-            let result = await publicResult
             if hasPendingLiveBuild, let patch = detectedPatch, let reference = result?.reference(branch: branch, patch: patch) {
                 let pack = MetaPack(data: [], retrievedAt: reference.retrievedAt, set: reference.entries.first?.set, patch: patch)
                 try install(PatchSnapshot(pack: pack, reference: reference, provider: "OP.GG"))
@@ -514,7 +558,7 @@ struct MetaPack: Codable {
             if let offered = feed.live {
                 let validated = try MetaPack.decode(JSONEncoder().encode(offered.pack))
                 guard let reference = live?.reference, reference.version.hasPrefix(branch + "."), let source = offered.provider, !source.isEmpty,
-                      validated.set == reference.entries.first?.set, validated.patch?.isEmpty == false,
+                      validated.set == reference.entries.first?.set, validated.patch?.isEmpty == false, validated.patch == detectedPatch,
                       validated.data.allSatisfy({ $0.display_patch == branch }) else {
                     throw DataIssue.invalid("Le catalogue partenaire ne correspond pas au build EUW.")
                 }
@@ -555,7 +599,7 @@ struct MetaPack: Codable {
             return
         }
         let mismatchedPatch = detectedPatch.map { result.publishedPatch != $0 } ?? false
-        if hasPendingLiveBuild || mismatchedPatch || result.isAnalyzing {
+        if awaitingOfficialCatalogue || hasPendingLiveBuild || mismatchedPatch || result.isAnalyzing {
             let target = detectedPatch ?? branch
             if let old = result.publishedPatch, old != target {
                 cachePreviousPublicMeta(result, patch: old, audience: audience)

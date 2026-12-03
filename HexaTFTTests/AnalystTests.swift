@@ -2,6 +2,29 @@ import XCTest
 @testable import HexaTFT
 
 final class AnalystTests: XCTestCase {
+    @MainActor func testIndexedCatalogueRollsToOfficialSetOnUnchangedClientBuild() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let tables = ["champions": [["key":"DA_Renekton19","name":"Renekton"]],
+                      "items": [["key":"DA_InfinityEdge","name":"Lame d’infini"]]]
+        let value: [String: Any] = ["status":"ready","generation":["set":19,"patch":"19.1"],
+            "metadata":["currentPatch":"19.1","updatedAt":Date.now.ISO8601Format(),"sliceApplied":true],
+            "filters":["tier":"ALL","region":"global","window":72],
+            "comps":[["id":"tour","name":"Renekton","units":[["champion":0,"items":[0],"role":"carry"]],
+                "stats":["avgPlacement":3.8,"top4Rate":0.65,"winRate":0.1,"count":123,"pickRate":0.01]]]]
+        let page = try XCTUnwrap(OPGGMetaSnapshot.Page(html(["tables": tables, "value": value])))
+        let meta = MetaStore(directory: dir, refreshServices: .init(latestOfficialPatch: { "19.1" },
+            liveEUW: { "16.22.1" }, reference: { _ in throw DataIssue.invalid("Indisponible") }, publicMeta: { _ in page }))
+        await meta.autoRefresh()
+        let feed = try XCTUnwrap(meta.currentPublicMeta)
+        XCTAssertEqual(feed.pack.set, "19")
+        XCTAssertEqual(feed.pack.patch, "19.1")
+        XCTAssertTrue(feed.scope.contains("Tous rangs"))
+        XCTAssertEqual(feed.pack.data.first?.units.first?.items, ["DA_InfinityEdge"])
+        XCTAssertEqual(feed.pack.data.first?.publishedPlan?.primaryUnit, "DA_Renekton19")
+        XCTAssertEqual(MetaStore(directory: dir).currentPublicMeta?.pack.patch, "19.1")
+    }
+
     private func rolloverPage(patch: String, set: Int = 18, itemKey: String = "DA_WarmogsArmor") throws -> OPGGMetaSnapshot.Page {
         let unit: [String: Any] = ["key": set == 18 ? "DA_18_Morgana" : "TFT\(set)_Carry", "name": "Morgana", "cost": 4,
             "combatStats": ["range": 1, "health": 1100], "role": "carry", "traits": [],

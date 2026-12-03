@@ -262,6 +262,7 @@ struct OPGGPublicPage {
             if let object = value as? [String: Any] {
                 if keys.allSatisfy({ object[$0] != nil }) { return object }
                 if let data = self.object(object["data"]), keys.allSatisfy({ data[$0] != nil }) { return data }
+                if let payload = self.object(object["payload"]), keys.allSatisfy({ payload[$0] != nil }) { return payload }
                 if let children = object["children"] { return find(children, depth: depth - 1) }
             }
             if let view = value as? [Any], view.count == 4, view.first as? String == "$" {

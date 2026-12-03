@@ -54,7 +54,7 @@ struct RiotNewsSnapshot: Codable {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(value).write(to: directory.appendingPathComponent("riot-" + topic + ".json"), options: .atomic)
     }
-    nonisolated private static func fetch(_ topic: String) async -> RiotNewsSnapshot? {
+    nonisolated static func fetch(_ topic: String) async -> RiotNewsSnapshot? {
         let url = URL(string: "https://teamfighttactics.leagueoflegends.com/en-us/news/" + topic + "/")!
         guard let data = try? await DragonFeed.get(url, max: 3_000_000),
               let html = String(data: data, encoding: .utf8) else { return nil }
