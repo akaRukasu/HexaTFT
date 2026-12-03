@@ -33,6 +33,15 @@ final class AnalystTests: XCTestCase {
         let ref = try XCTUnwrap(page.reference(branch: build, patch: patch, officialPatch: patch))
         let feed = try XCTUnwrap(page.snapshot(reference: ref, branch: build, patch: patch))
         XCTAssertEqual(feed.pack.data.count, 45, "One source board repeats a champion and is excluded")
+        for comp in feed.pack.data {
+            let route = try XCTUnwrap(OPGGProgression(comp: comp, reference: ref), comp.comp_id)
+            for stage in Stage.allCases {
+                let step = try XCTUnwrap(route.steps[stage], comp.comp_id + " · " + stage.rawValue)
+                XCTAssertFalse(step.board.units.isEmpty)
+                XCTAssertTrue(step.board.units.allSatisfy { ref.champion(key: $0.name)?.set == "19" })
+            }
+            XCTAssertEqual(route.steps[.end]?.board.keys, Set(comp.units.map(\.name)))
+        }
         XCTAssertTrue(feed.pack.data.allSatisfy { !$0.units.isEmpty })
         XCTAssertTrue(feed.pack.data.contains { $0.units.contains { ($0.items ?? []).count == 3 } })
     }

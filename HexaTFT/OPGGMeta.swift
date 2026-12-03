@@ -87,7 +87,10 @@ struct OPGGMetaSnapshot: Codable {
                     let detail = (page.resolve(ability?["description"] ?? row["description"]) as? String ?? "")
                         .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
                     let components = (page.resolve(row["componentItems"]) as? [Any])?.compactMap { page.object($0)?["key"] as? String }
-                    let traits = (page.resolve(row["traits"]) as? [Any])?.compactMap { page.object($0)?["name"] as? String }
+                    let traits = (page.resolve(row["traits"]) as? [Any])?.compactMap { value -> String? in
+                        guard let trait = page.object(value) else { return nil }
+                        return trait["name"] as? String ?? indexed(trait["trait"], in: "traits")?["name"] as? String
+                    }
                     let stats = page.object(row["combatStats"])?.compactMapValues { $0 as? Double }
                     let id = kind + ":" + key
                     entries[id] = ReferenceEntry(id: id, name: name, kind: kind, set: set, cost: row["cost"] as? Int ?? 0,

@@ -11,7 +11,7 @@ struct OPGGProgression {
 
     init?(comp: MetaComp, reference: ReferenceData?) {
         guard let plan = comp.publishedPlan, let reference,
-              reference.entries.first?.set == "18", let branch = comp.display_patch, reference.version.hasPrefix(branch + "."),
+              let set = reference.entries.first?.set, let branch = comp.display_patch, reference.version.hasPrefix(branch + "."),
               !comp.units.isEmpty, comp.units.allSatisfy({ reference.champion(key: $0.name) != nil }),
               let final = comp.suggestedPublicBoard(reference: reference) else { return nil }
         let roster = Set(comp.units.map(\.name))
@@ -27,14 +27,14 @@ struct OPGGProgression {
         let finalLevel = max(comp.units.reduce(0) { $0 + slots($1.name) }, plan.targetLevel ?? 0)
         let jungle = comp.units.contains { (entry($0.name)?.traitNames ?? []).contains("Jungle") }
         let eligible = reference.entries.filter {
-            $0.kind == "champion" && $0.set == "18" && $0.id.hasPrefix("champion:DA_") &&
-            (1...4).contains($0.cost) && !($0.traitNames ?? []).isEmpty &&
+            $0.kind == "champion" && $0.set == set &&
+            (1...4).contains($0.cost) && (set != "18" || !($0.traitNames ?? []).isEmpty) &&
             (jungle || !($0.traitNames ?? []).contains("Jungle"))
         }.map { String($0.id.dropFirst(9)) }.sorted()
 
         // Prefer the opening of a Hexa guide for this carry. The later boards
         // are rebuilt from the actual published roster, not the template's endgame.
-        let templates = LiveGuideCatalogue.guides.filter { LiveGuideCatalogue.isCompatible($0, with: reference) }
+        let templates = (set == "18" ? LiveGuideCatalogue.guides : []).filter { LiveGuideCatalogue.isCompatible($0, with: reference) }
         func templateScore(_ guide: MetaComp) -> Int {
             let carries = guide.carry_units ?? []
             return (carries.first == primary ? 100 : carries.contains(primary) ? 60 : 0) +
@@ -59,7 +59,16 @@ struct OPGGProgression {
             let curated = (template?.carry_item_holders ?? []).filter { $0.end_game_carry_api_name == target }
                 .flatMap { $0.stats.map(\.early_game_carry_api_name) }
             // A unit kept in the final roster must not be sold to transfer items.
-            return (curated + candidates).first { eligible.contains($0) && cost($0) <= 2 && !roster.contains($0) }
+            let options = (set == "18" ? curated + candidates : eligible).filter {
+                cost($0) <= 2 && !roster.contains($0) && eligible.contains($0)
+            }
+            if set == "18" { return options.first }
+            let traits = Set(entry(target)?.traitNames ?? [])
+            return options.filter { front($0) == front(target) }.sorted { a, b in
+                let left = traits.intersection(entry(a)?.traitNames ?? []).count
+                let right = traits.intersection(entry(b)?.traitNames ?? []).count
+                return left == right ? (cost(a), a) < (cost(b), b) : left > right
+            }.first
         }
         let carryHolder = temporary(for: primary, candidates: carriers)
         let tankHolder = tank.flatMap { temporary(for: $0, candidates: tanks) }
@@ -113,7 +122,7 @@ struct OPGGProgression {
                 guard let next else { break }
                 add(next)
             }
-            guard !selected.isEmpty else { return nil }
+            guard !selected.isEmpty else { continue }
             let units = selected.map { MetaUnit(name: $0, items: nil, star_level: nil) }
             targets = targets.filter { holder, target in
                 selected.contains(holder) && !(comp.units.first { $0.name == target }?.items ?? []).isEmpty

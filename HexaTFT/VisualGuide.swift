@@ -55,7 +55,7 @@ struct VisualCompositionGuide: View {
             return comp.guideBoards(level: activeLevel)
         default:
             if let progression { return progression.steps[stage].map { [$0.board] } ?? [] }
-            if comp.publishedPlan != nil { return [] }
+            if comp.publishedPlan != nil { return stage == .end ? [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard] : [] }
             return comp.guideBoards(stage: stage)
         }
     }
