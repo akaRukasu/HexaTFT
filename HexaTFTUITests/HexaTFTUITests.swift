@@ -370,7 +370,9 @@ final class HexaTFTUITests: XCTestCase {
         let info = app.staticTexts["tracker-sync-result"]
         XCTAssertTrue(info.waitForExistence(timeout: 8))
         XCTAssertTrue(info.label.contains("OP.GG"))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Dernière partie reçue")).firstMatch.exists)
+        // A verified set-start profile can have zero ranked matches.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Vérifié le")).firstMatch.exists)
+        XCTAssertTrue(app.segmentedControls["tracker-native-tabs"].exists)
         snapshot("44-tracker-opgg-francais")
     }
     @MainActor func testTrackerConnectionErrorKeepsTheFormAndPreviousAccount() throws {
