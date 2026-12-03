@@ -41,8 +41,8 @@ import Combine
     }
 
     func showReference(_ value: ReferenceData?) { reference = value }
-    var workshopChampions: [ReferenceEntry] { workshopReference?.entries.filter { $0.kind == "champion" } ?? [] }
-    func boardChampion(_ id: String) -> ReferenceEntry? { workshopChampions.first { $0.id == id } }
+    var workshopChampions: [ReferenceEntry] { champions }
+    func boardChampion(_ id: String) -> ReferenceEntry? { champion(id) ?? state.boardEntries?[id] ?? workshopReference?.entries.first { $0.id == id } }
     var guides: [Guide] { catalogue?.guides ?? [] }
     var pinned: Guide? { guides.first { $0.id == state.pinnedID } }
     var champions: [ReferenceEntry] { reference?.entries.filter { $0.kind == "champion" } ?? [] }
@@ -68,10 +68,10 @@ import Combine
         commit(next)
     }
     func copyBoard(_ positions: [MetaPosition]) {
-        var next = state; next.board = [:]
+        var next = state; next.board = [:]; next.boardEntries = [:]
         for position in positions where (0..<28).contains(position.board_position) {
             let id = "champion:" + position.unit_api_name
-            if boardChampion(id) != nil { next.board[position.board_position] = id }
+            if let entry = boardChampion(id) { next.board[position.board_position] = id; next.boardEntries?[id] = entry }
         }
         commit(next)
     }
@@ -83,9 +83,13 @@ import Combine
     }
     func place(_ entry: ReferenceEntry?, at index: Int) {
         guard (0..<28).contains(index), entry == nil || entry?.kind == "champion" else { return }
-        var next = state; next.board[index] = entry?.id; commit(next)
+        var next = state
+        next.board[index] = entry?.id
+        if let entry { next.boardEntries = (next.boardEntries ?? [:]).merging([entry.id: entry]) { _, new in new } }
+        next.boardEntries = next.boardEntries?.filter { next.board.values.contains($0.key) }
+        commit(next)
     }
-    func clearBoard() { var next = state; next.board = [:]; commit(next) }
+    func clearBoard() { var next = state; next.board = [:]; next.boardEntries = nil; commit(next) }
     func addMatch(placement: Int, notes: String) {
         guard (1...8).contains(placement), notes.count <= 4_000 else { return }
         var next = state

@@ -105,5 +105,6 @@ struct SavedState: Codable {
     var stage = Stage.opening
     var favorites: Set<String> = []
     var board: [Int: String] = [:]
+    var boardEntries: [String: ReferenceEntry]?
     var matches: [MatchNote] = []
 }

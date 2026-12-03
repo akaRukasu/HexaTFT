@@ -150,7 +150,7 @@ struct MetaView: View {
                     Task { await changeAudience(audience) }
                 })) {
                     Text("Global").tag(OPGGMetaSnapshot.Audience.global)
-                    Text(localAudience.label).tag(localAudience)
+                    Text(localAudience.region.uppercased()).tag(localAudience)
                 }.pickerStyle(.segmented).disabled(meta.refreshing)
             }
             NavigationLink {

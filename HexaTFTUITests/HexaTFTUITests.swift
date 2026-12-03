@@ -268,10 +268,13 @@ final class HexaTFTUITests: XCTestCase {
         app.launchEnvironment["HEXA_LAUNCH_PUBLICATION"] = "1"
         app.launch()
         XCTAssertTrue(app.staticTexts["PATCH 19.1"].waitForExistence(timeout: 12))
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "meta-opgg-")).firstMatch
+        reveal(card, in: app)
+        card.tap()
+        let pin = app.buttons["Suivre dans Partie"]
+        reveal(pin, in: app)
+        pin.tap()
         app.tabBars.buttons["Partie"].tap()
-        let follow = app.buttons["Suivre cette composition"].firstMatch
-        // Other journeys may already have pinned a composition on this simulator.
-        if follow.exists { reveal(follow, in: app); follow.tap() }
         XCTAssertTrue(app.buttons["session-freeze-guide"].waitForExistence(timeout: 10))
         snapshot("46-compagnon-set19")
     }

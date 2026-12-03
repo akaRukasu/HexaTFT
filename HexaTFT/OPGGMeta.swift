@@ -22,7 +22,7 @@ struct OPGGMetaSnapshot: Codable {
         private static let labels = ["IRON": "Fer", "BRONZE": "Bronze", "SILVER": "Argent", "GOLD": "Or",
                                      "PLATINUM": "Platine", "EMERALD": "Émeraude", "DIAMOND": "Diamant",
                                      "MASTER": "Maître", "GRANDMASTER": "Grand maître", "CHALLENGER": "Challenger",
-                                     "PLATINUM+": "Platine+"]
+                                     "ALL": "Tous rangs", "PLATINUM+": "Platine+"]
         var label: String { "\(region == "global" ? "Toutes régions" : region.uppercased()) · \(Self.labels[tier] ?? tier)" }
 
         var url: URL {
@@ -115,7 +115,7 @@ struct OPGGMetaSnapshot: Codable {
                   let date = OPGGTracker.timestampDate(timestamp), date <= .now.addingTimeInterval(300),
                   let filters = page.object(data["filters"]),
                   let rank = filters["tier"] as? String, let region = filters["region"] as? String,
-                  (rank == audience.tier || (audience == .global && rank == "ALL")), region == audience.region,
+                  (rank == audience.tier || (rank == "ALL" && (audience == .global || page.object(metadata["population"])?["phase"] as? String == "set-start"))), region == audience.region,
                   metadata["archived"] as? Bool != true,
                   let hours = filters["window"] as? Int, hours > 0,
                   let rows = page.resolve(data["comps"]) as? [Any] else { return nil }
@@ -125,7 +125,7 @@ struct OPGGMetaSnapshot: Codable {
             guard !comps.isEmpty, Set(comps.map(\.id)).count == comps.count else { return nil }
             return OPGGMetaSnapshot(pack: MetaPack(data: comps, retrievedAt: timestamp, set: String(set), patch: version),
                                     build: branch, publishedAt: date,
-                                    scope: "\(rank == "ALL" ? "Toutes régions · Tous rangs" : audience.label) · \(hours) h", audience: audience)
+                                    scope: "\(Audience(region: region, tier: rank).label) · \(hours) h", audience: audience)
         }
 
         private func indexed(_ value: Any?, in field: String) -> [String: Any]? {
