@@ -285,6 +285,7 @@ struct MetaPack: Codable {
             experimental = Self.bundle("pbe-reference")
             experimentalHistory = []
             selection = PatchSelection(); officialPatch = nil; publicMeta = nil; publicMetaAudience = .global
+            if ProcessInfo.processInfo.environment["HEXA_LAUNCH_PUBLICATION"] == "1" { loadLaunchPublication() }
         }
         #endif
     }

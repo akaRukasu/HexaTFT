@@ -262,6 +262,20 @@ final class HexaTFTUITests: XCTestCase {
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Recharger la page"].exists)
     }
+    @MainActor func testSet19CompanionStartsWithPublishedPlansAndShowsCarryEquipment() {
+        let app = XCUIApplication()
+        app.launchEnvironment["HEXA_META_OFFLINE_TEST"] = "1"
+        app.launchEnvironment["HEXA_LAUNCH_PUBLICATION"] = "1"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["PATCH 19.1"].waitForExistence(timeout: 12))
+        app.tabBars.buttons["Partie"].tap()
+        let follow = app.buttons["Suivre cette composition"].firstMatch
+        // Other journeys may already have pinned a composition on this simulator.
+        if follow.exists { reveal(follow, in: app); follow.tap() }
+        XCTAssertTrue(app.buttons["session-freeze-guide"].waitForExistence(timeout: 10))
+        snapshot("46-compagnon-set19")
+    }
+
     @MainActor func testMetaNewPatchImportsStatsWhileReferenceBuildIsUnavailable() throws {
         let app = XCUIApplication()
         app.launchEnvironment["HEXA_META_OFFLINE_TEST"] = "1"

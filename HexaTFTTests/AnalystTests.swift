@@ -32,7 +32,7 @@ final class AnalystTests: XCTestCase {
         let patch = try XCTUnwrap(seed["patch"]), build = try XCTUnwrap(seed["build"])
         let ref = try XCTUnwrap(page.reference(branch: build, patch: patch, officialPatch: patch))
         let feed = try XCTUnwrap(page.snapshot(reference: ref, branch: build, patch: patch))
-        XCTAssertEqual(feed.pack.data.count, 46)
+        XCTAssertEqual(feed.pack.data.count, 45, "One source board repeats a champion and is excluded")
         XCTAssertTrue(feed.pack.data.allSatisfy { !$0.units.isEmpty })
         XCTAssertTrue(feed.pack.data.contains { $0.units.contains { ($0.items ?? []).count == 3 } })
     }

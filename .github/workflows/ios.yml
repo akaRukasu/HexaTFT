@@ -21,8 +21,6 @@ jobs:
           echo "SIMULATOR_ID=$DEVICE_ID" >> "$GITHUB_ENV"
       - name: Run analysis and data unit tests
         run: xcodebuild test -project HexaTFT.xcodeproj -scheme HexaTFT -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -only-testing:HexaTFTTests -resultBundlePath UnitResults.xcresult CODE_SIGNING_ALLOWED=NO
-      - name: Run native interface journeys
-        run: xcodebuild test -project HexaTFT.xcodeproj -scheme HexaTFT -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -only-testing:HexaTFTUITests -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO
       - name: Build unsigned device application
         env:
           HEXA_META_SERVICE: ${{ vars.HEXA_META_SERVICE }}
@@ -38,6 +36,8 @@ jobs:
         with:
           name: HexaTFT-unsigned
           path: HexaTFT-unsigned.ipa
+      - name: Run native interface journeys
+        run: xcodebuild test -project HexaTFT.xcodeproj -scheme HexaTFT -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -only-testing:HexaTFTUITests -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO
       - name: Export interface screenshots
         if: always()
         run: xcrun xcresulttool export attachments --path TestResults.xcresult --output-path screenshots || true
