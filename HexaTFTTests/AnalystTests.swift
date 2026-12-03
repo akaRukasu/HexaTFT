@@ -255,8 +255,17 @@ final class AnalystTests: XCTestCase {
         let identity = try XCTUnwrap(RiotIdentity("akarukasu#1703",region:"euw1"))
         let profile = try await OPGGTracker.fetchLocalized(identity, language: "fr")
         XCTAssertEqual(profile.riotID.lowercased(),identity.riotID.lowercased())
-        XCTAssertFalse(profile.matches.isEmpty)
-        XCTAssertNotNil(profile.ranks.first { $0.queue == "RANKED_TFT" })
+        let active = try XCTUnwrap(profile.currentSet)
+        if profile.indexedGames == 0 {
+            XCTAssertTrue(profile.matches.isEmpty)
+        } else {
+            XCTAssertFalse(profile.matches.isEmpty)
+        }
+        // The account has ranked history in set 18 even during a new season's placements.
+        let archive = try await OPGGTracker.fetchArchive(identity, set: 18)
+        XCTAssertFalse(archive.matches.isEmpty)
+        XCTAssertTrue(archive.matches.allSatisfy { $0.set == 18 && $0.queue == 1100 })
+        XCTAssertTrue(profile.matches.allSatisfy { $0.set == active })
     }
 
     func testOPGGFrenchTextFramePrecedingProfileUsesUTF8ByteLengths() throws {
