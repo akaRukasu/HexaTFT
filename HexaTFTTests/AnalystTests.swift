@@ -25,6 +25,18 @@ final class AnalystTests: XCTestCase {
         XCTAssertEqual(MetaStore(directory: dir).currentPublicMeta?.pack.patch, "19.1")
     }
 
+    func testReleasePublicationOpensWithRealCompleteCompositions() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "launch-meta", withExtension: "json"))
+        let seed = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: url))
+        let page = try XCTUnwrap(OPGGMetaSnapshot.Page(try XCTUnwrap(seed["page"])))
+        let patch = try XCTUnwrap(seed["patch"]), build = try XCTUnwrap(seed["build"])
+        let ref = try XCTUnwrap(page.reference(branch: build, patch: patch, officialPatch: patch))
+        let feed = try XCTUnwrap(page.snapshot(reference: ref, branch: build, patch: patch))
+        XCTAssertEqual(feed.pack.data.count, 46)
+        XCTAssertTrue(feed.pack.data.allSatisfy { !$0.units.isEmpty })
+        XCTAssertTrue(feed.pack.data.contains { $0.units.contains { ($0.items ?? []).count == 3 } })
+    }
+
     private func rolloverPage(patch: String, set: Int = 18, itemKey: String = "DA_WarmogsArmor") throws -> OPGGMetaSnapshot.Page {
         let unit: [String: Any] = ["key": set == 18 ? "DA_18_Morgana" : "TFT\(set)_Carry", "name": "Morgana", "cost": 4,
             "combatStats": ["range": 1, "health": 1100], "role": "carry", "traits": [],

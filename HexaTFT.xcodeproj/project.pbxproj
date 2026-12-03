@@ -345,6 +345,16 @@
 			"isa" = "PBXBuildFile";
 			"fileRef" = "6D9B161E01111BCB8F5AF981";
 		};
+		"F993328DF919F350B42933D5" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.json";
+			"path" = "launch-meta.json";
+			"sourceTree" = "<group>";
+		};
+		"FC85A8A9BA6A64D5942D3F98" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F993328DF919F350B42933D5";
+		};
 		"3685E330EC5277A9DD5661C6" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "folder.assetcatalog";
@@ -365,6 +375,7 @@
 				"44A597E062EDC1941D1AB192",
 				"2D319BD583E68EF6DA2C3024",
 				"6D9B161E01111BCB8F5AF981",
+				"F993328DF919F350B42933D5",
 			);
 			"path" = "Resources";
 			"sourceTree" = "<group>";
@@ -572,6 +583,7 @@
 				"8BF5991F989CA62315EE8C58",
 				"9CFD08236920125915D1B45E",
 				"45877C007B1DB96B8F530258",
+				"FC85A8A9BA6A64D5942D3F98",
 				"7F541BB7BBCE1C0E2C548264",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";

@@ -26,7 +26,7 @@ source_refs=[];source_builds=[];resource_refs=[];resource_builds=[]
 for filename in files:
     ref=obj(filename,isa='PBXFileReference',lastKnownFileType='sourcecode.swift',path=filename,sourceTree='<group>')
     source_refs.append(ref);source_builds.append(obj(filename+'build',isa='PBXBuildFile',fileRef=ref))
-for filename in ['catalogue.json','reference.json','meta.json','live-meta.json','live-reference.json','pbe-reference.json','ultimate-context.json']:
+for filename in ['catalogue.json','reference.json','meta.json','live-meta.json','live-reference.json','pbe-reference.json','ultimate-context.json','launch-meta.json']:
     ref=obj(filename,isa='PBXFileReference',lastKnownFileType='text.json',path=filename,sourceTree='<group>')
     resource_refs.append(ref);resource_builds.append(obj(filename+'build',isa='PBXBuildFile',fileRef=ref))
 asset_ref=obj('assets',isa='PBXFileReference',lastKnownFileType='folder.assetcatalog',path='Assets.xcassets',sourceTree='<group>')

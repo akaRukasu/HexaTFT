@@ -275,6 +275,9 @@ struct MetaPack: Codable {
             experimentalHistory.append(previous)
         }
         if let saved: PatchSelection = read("patch-selection.json") { selection = saved }
+        if directory == nil && ProcessInfo.processInfo.environment["HEXA_META_OFFLINE_TEST"] != "1" {
+            loadLaunchPublication()
+        }
         #if DEBUG
         if ProcessInfo.processInfo.environment["HEXA_META_OFFLINE_TEST"] == "1" {
             live = livePack.map { PatchSnapshot(pack:$0,reference:Self.bundle("live-reference"),provider:"Riot · CommunityDragon") }
@@ -284,6 +287,24 @@ struct MetaPack: Codable {
             selection = PatchSelection(); officialPatch = nil; publicMeta = nil; publicMetaAudience = .global
         }
         #endif
+    }
+
+    private struct LaunchPublication: Decodable {
+        let patch: String
+        let build: String
+        let page: String
+    }
+    private func loadLaunchPublication() {
+        guard let seed: LaunchPublication = Self.bundle("launch-meta"),
+              live?.pack.patch.map({ $0.compare(seed.patch, options: .numeric) == .orderedAscending }) != false,
+              officialPatch.map({ $0.compare(seed.patch, options: .numeric) != .orderedDescending }) != false,
+              let page = OPGGMetaSnapshot.Page(seed.page),
+              let ref = page.reference(branch: seed.build, patch: seed.patch, officialPatch: seed.patch),
+              let stats = page.snapshot(reference: ref, branch: seed.build, patch: seed.patch) else { return }
+        if let current = live, !archives.contains(where: { $0.id == current.id }) { archives.insert(current, at: 0) }
+        live = PatchSnapshot(pack: MetaPack(data: [], retrievedAt: ref.retrievedAt, set: stats.pack.set, patch: seed.patch),
+                             reference: ref, provider: "OP.GG")
+        publicMeta = stats
     }
 
     var archive: PatchSnapshot? {
