@@ -626,7 +626,7 @@ struct MetaPack: Codable {
         if awaitingOfficialCatalogue || hasPendingLiveBuild || mismatchedPatch || result.isAnalyzing {
             let target = detectedPatch ?? branch
             if let old = result.publishedPatch, old != target {
-                cachePreviousPublicMeta(result, patch: old, audience: audience)
+                if currentPublicMeta == nil { cachePreviousPublicMeta(result, patch: old, audience: audience) }
                 publicMetaError = "Patch EUW \(target) détecté · OP.GG publie encore le patch \(old)."
             } else {
                 publicMetaError = "Patch EUW \(target) détecté · publication des nouvelles statistiques en cours."

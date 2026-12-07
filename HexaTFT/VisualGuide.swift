@@ -138,6 +138,26 @@ struct VisualCompositionGuide: View {
                         Text(comp.publishedPlan != nil ? "Objets cibles OP.GG. Les pointillés indiquent un objectif ou un transfert proposé par Hexa." :
                             comp.authored == nil ? "Icônes pleines pour les objets observés, pointillés pour les objets visés ou à transférer." : "Équipement conseillé. Les pointillés indiquent les objets à transférer au porteur final.").font(.caption2).foregroundStyle(.secondary)
                     }
+                    if let key = comp.publishedPlan?.primaryUnit,
+                       let carry = reference?.champion(key: key),
+                       let unit = comp.units.first(where: { $0.name == key }) {
+                        Button { selected = SelectedGuideUnit(id: key) } label: {
+                            HStack(spacing: 10) {
+                                EntryIcon(entry: carry, size: 38)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Porteur cible").font(.caption).foregroundStyle(.secondary)
+                                    Text(carry.name).font(.headline)
+                                }
+                                Spacer()
+                                ForEach(Array((unit.items ?? []).prefix(3).enumerated()), id: \.offset) { _, item in
+                                    if let entry = reference?.entries.first(where: { $0.id == "item:" + item }) {
+                                        EntryIcon(entry: entry, size: 25)
+                                    }
+                                }
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.padding(10).background(hexaGold.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain).accessibilityLabel("Objets de " + carry.name)
+                    }
                     Text(board.sourceLabel).font(.caption2).foregroundStyle(.secondary)
                     if let sample = board.sample { Text("\(sample.formatted()) plateaux / parties dans cet exemple").font(.caption2).foregroundStyle(.secondary) }
                 }

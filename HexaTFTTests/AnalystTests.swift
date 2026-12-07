@@ -28,9 +28,12 @@ final class AnalystTests: XCTestCase {
     @MainActor func testOfficialBaseAcceptsPublishedHotfixAndRetainsItWhenSourceLags() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
-        var page = try rolloverPage(patch: "19.1b", set: 19)
+        var page = try rolloverPage(patch: "19.1", set: 19)
         let meta = MetaStore(directory: dir, refreshServices: .init(latestOfficialPatch: { "19.1" },
             liveEUW: { "16.23.1" }, reference: { _ in throw DataIssue.invalid("absent") }, publicMeta: { _ in page }))
+        await meta.refresh(reference: nil)
+        XCTAssertEqual(meta.currentPublicMeta?.pack.patch, "19.1")
+        page = try rolloverPage(patch: "19.1b", set: 19)
         await meta.refresh(reference: nil)
         XCTAssertEqual(meta.currentPublicMeta?.pack.patch, "19.1b")
         page = try rolloverPage(patch: "19.1", set: 19)
