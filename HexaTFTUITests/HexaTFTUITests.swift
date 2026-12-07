@@ -267,12 +267,24 @@ final class HexaTFTUITests: XCTestCase {
         app.launchEnvironment["HEXA_META_OFFLINE_TEST"] = "1"
         app.launchEnvironment["HEXA_LAUNCH_PUBLICATION"] = "1"
         app.launch()
-        XCTAssertTrue(app.staticTexts["PATCH 19.1"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["PATCH 19.1b"].waitForExistence(timeout: 12))
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "meta-opgg-")).firstMatch
         reveal(card, in: app)
         card.tap()
+        let last = app.buttons["guide-stage-6-1"]
+        reveal(last, in: app)
+        last.tap()
+        XCTAssertTrue(app.staticTexts["guide-stage-level"].label.contains("6-1"))
+        XCTAssertEqual(app.staticTexts["guide-board-title"].label, "Plateau cible")
+        let units = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "board-unit-"))
+        XCTAssertGreaterThan(units.count, 3)
+        snapshot("47-guide-plateau-6-1")
+        let opening = app.buttons["guide-stage-2-1"]
+        opening.tap()
+        XCTAssertTrue(app.staticTexts["guide-stage-level"].label.contains("2-1"))
+        snapshot("48-guide-ouverture")
         let pin = app.buttons["Suivre dans Partie"]
-        reveal(pin, in: app)
+        reveal(pin, in: app, up: false)
         pin.tap()
         app.tabBars.buttons["Partie"].tap()
         XCTAssertTrue(app.buttons["session-freeze-guide"].waitForExistence(timeout: 10))

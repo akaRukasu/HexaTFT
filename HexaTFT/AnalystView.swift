@@ -414,7 +414,7 @@ struct AnalystDialogueView: View {
                             ForEach(evidence) { match in NavigationLink { MatchAnalysisView(match: match,account:account) } label: { AnalysisMatchRow(match:match) } }
                         }
                     }
-                }.accessibilityIdentifier("analyst-answer")
+                }.accessibilityElement(children: .contain).accessibilityIdentifier("analyst-answer")
             }
         }
     }

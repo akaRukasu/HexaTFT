@@ -373,7 +373,7 @@ struct MetaPack: Codable {
     private var pbeCatalogue: [MetaComp] = []
     var awaitingOfficialCatalogue: Bool {
         guard let officialPatch else { return false }
-        return officialPatch != live?.pack.patch
+        return !OPGGMetaSnapshot.matchesOfficial(live?.pack.patch, officialPatch)
     }
     var editorialComps: [MetaComp] {
         if selection.channel == .live && awaitingOfficialCatalogue { return [] }
@@ -397,7 +397,7 @@ struct MetaPack: Codable {
 
     var currentPublicMeta: OPGGMetaSnapshot? {
         guard let publicMeta, let reference = live?.reference,
-              officialPatch == nil || publicMeta.pack.patch == officialPatch,
+              officialPatch == nil || OPGGMetaSnapshot.matchesOfficial(publicMeta.pack.patch, officialPatch),
               (publicMeta.audience ?? .global) == publicMetaAudience,
               publicMeta.pack.set == reference.entries.first?.set,
               publicMeta.pack.patch == live?.pack.patch,
@@ -407,7 +407,7 @@ struct MetaPack: Codable {
     }
 
     var detectedPatch: String? {
-        if let officialPatch { return officialPatch }
+        if let officialPatch { return OPGGMetaSnapshot.matchesOfficial(live?.pack.patch, officialPatch) ? live?.pack.patch : officialPatch }
         guard let euwVersion else { return live?.pack.patch }
         let branch = euwVersion.split(separator: ".").prefix(2).joined(separator: ".")
         if live?.reference?.version.hasPrefix(branch + ".") == true, let patch = live?.pack.patch { return patch }
@@ -525,15 +525,17 @@ struct MetaPack: Codable {
             try Task.checkCancellation()
             let current = live
             let currentBranch = current?.reference?.version.split(separator: ".").prefix(2).joined(separator: ".")
-            let needsReference = currentBranch != branch || current?.reference?.version.hasSuffix(".opgg") == true
+            let needsReference = currentBranch != branch || (current?.reference?.version.hasSuffix(".opgg") == true && officialPatch == nil)
             let mayRetryReference = retryReference || lastReferenceAttempt?.branch != branch ||
                 lastReferenceAttempt.map({ Date().timeIntervalSince($0.date) >= 300 }) == true
             let result = await publicResult
             try Task.checkCancellation()
             let newerRoster = current?.provider == "OP.GG" && result?.publishedTimestamp != current?.reference?.retrievedAt
-            let needsTFTCatalogue = hasPendingLiveBuild || newerRoster || current?.pack.patch != officialPatch || current?.pack.set != result?.setNumber
-            if needsTFTCatalogue, let patch = officialPatch, let result,
-               let reference = result.reference(branch: branch, patch: patch, officialPatch: patch),
+            let needsTFTCatalogue = hasPendingLiveBuild || newerRoster || current?.pack.patch != result?.publishedPatch || current?.pack.set != result?.setNumber
+            if needsTFTCatalogue, let officialPatch, let result, let patch = result.publishedPatch,
+               OPGGMetaSnapshot.matchesOfficial(patch, officialPatch),
+               current?.pack.patch.map({ patch.compare($0, options: .numeric) != .orderedAscending }) != false,
+               let reference = result.reference(branch: branch, patch: patch, officialPatch: officialPatch),
                let snapshot = result.snapshot(reference: reference, branch: branch, patch: patch, audience: audience),
                acceptsPublicMeta(snapshot) {
                 try install(PatchSnapshot(pack: MetaPack(data: [], retrievedAt: reference.retrievedAt,

@@ -60,7 +60,26 @@ struct MetaView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                HexaBrand()
+                if meta.selection.channel == .live, let feed = meta.currentPublicMeta {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Image("HexaLogo").resizable().scaledToFit().frame(width: 40, height: 40)
+                            Text("HEXA").font(.headline.bold()).tracking(3)
+                            Spacer()
+                            Text("Patch " + (feed.pack.patch ?? "—")).font(.subheadline.bold()).foregroundStyle(.mint)
+                        }
+                        Text("Préparer ma partie").font(.largeTitle.bold())
+                        Text("\(feed.pack.data.count) compositions · " + feed.scope).font(.caption).foregroundStyle(.secondary)
+                        if let pinned = feed.pack.data.first(where: { $0.id == store.state.pinnedID }) {
+                            NavigationLink {
+                                MetaDetail(comp: pinned, snapshot: PatchSnapshot(pack: feed.pack, reference: meta.live?.reference, provider: "OP.GG"))
+                            } label: {
+                                Label("Reprendre " + pinned.title(meta.live?.reference), systemImage: "pin.fill")
+                            }.buttonStyle(.bordered)
+                        }
+                    }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                     .background(LinearGradient(colors: [.mint.opacity(0.18), hexaNavy], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 22))
+                } else { HexaBrand() }
                 PatchPicker()
                 HStack {
                     if meta.selection.channel == .pbe {
@@ -629,13 +648,18 @@ struct MetaDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    if comp.authored != nil { Badge(text: "GUIDE HEXA", color: .mint) }
-                    else { Badge(text: "TIER \(comp.tier)", color: hexaGold) }
-                    Badge(text: comp.style, color: hexaGold)
-                    Spacer()
-                }
-                Text(reading?.title ?? comp.title(reference)).font(.title.bold())
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text(comp.style.uppercased()).font(.caption.bold()).foregroundStyle(.mint)
+                        Spacer()
+                        Text("TIER " + comp.tier).font(.caption.bold()).foregroundStyle(hexaGold)
+                    }
+                    Text(reading?.title ?? comp.title(reference)).font(.largeTitle.bold())
+                    Text(context).font(.caption).foregroundStyle(.secondary)
+                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                 .background(LinearGradient(colors: [.mint.opacity(0.18), hexaNavy], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
+                actions
+                VisualCompositionGuide(comp: comp, stage: $stage, showFinal: snapshot != nil && comp.publishedPlan == nil)
                 if let reading {
                     Text(reading.provider.rawValue).font(.subheadline.bold()).foregroundStyle(reading.provider.color)
                     Text(reading.scope ?? reading.provider.context).font(.caption).foregroundStyle(.secondary)
@@ -650,12 +674,8 @@ struct MetaDetail: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                if snapshot == nil { actions }
-                Text(context).font(.caption).foregroundStyle(.secondary)
                 if let plan = comp.publishedPlan { publicPlan(plan) }
                 personalResults
-                VisualCompositionGuide(comp: comp, stage: $stage, showFinal: snapshot != nil && comp.publishedPlan == nil)
-                if snapshot != nil { actions }
                 if let plan = comp.authored {
                     Panel {
                         Label("Quand jouer ce plan", systemImage: "map").font(.headline)

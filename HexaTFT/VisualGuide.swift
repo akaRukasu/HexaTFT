@@ -54,8 +54,8 @@ struct VisualCompositionGuide: View {
             if let progression { return Int(activeLevel).flatMap { progression.levels[$0] }.map { [$0] } ?? [] }
             return comp.guideBoards(level: activeLevel)
         default:
-            if let progression { return progression.steps[stage].map { [$0.board] } ?? [] }
-            if comp.publishedPlan != nil { return stage == .end ? [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard] : [] }
+            if let step = progression?.steps[stage] { return [step.board] }
+            if comp.publishedPlan != nil { return [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard] }
             return comp.guideBoards(stage: stage)
         }
     }
@@ -94,9 +94,7 @@ struct VisualCompositionGuide: View {
                 }
             }.pickerStyle(.segmented).accessibilityIdentifier("guide-mode")
             if comp.publishedPlan != nil, mode != "Final" {
-                Label("Parcours proposé par Hexa", systemImage: "map.fill").font(.subheadline.bold()).foregroundStyle(hexaGold)
-                Text("Les étapes intermédiaires et les porteurs temporaires sont des suggestions Hexa. Le plateau final et ses objets viennent d’OP.GG. Adapte ce parcours aux unités que tu trouves.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Étapes et placements proposés par Hexa · équipe finale OP.GG").font(.caption).foregroundStyle(.secondary)
             }
             if mode == "Stades" { VisualTimeline(stage: $stage) }
             if mode == "Niveaux" { levelPicker }
@@ -122,6 +120,9 @@ struct VisualCompositionGuide: View {
                                 ForEach(boards.indices, id: \.self) { Text("Option \($0+1)").tag($0) }
                             }.pickerStyle(.menu).accessibilityIdentifier("guide-variant")
                         }
+                    }
+                    if mode == "Stades", comp.publishedPlan != nil, progression?.steps[stage] == nil, stage != .end {
+                        Text("Étape indisponible pour ce catalogue. Voici l’équipe finale publiée.").font(.caption).foregroundStyle(hexaGold)
                     }
                     if board.positions.isEmpty {
                         Label("Placement non fourni pour ce plateau", systemImage: "info.circle").font(.subheadline)
@@ -204,29 +205,29 @@ struct VisualCompositionGuide: View {
 struct VisualTimeline: View {
     @Binding var stage: Stage
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(Stage.allCases.enumerated()), id: \.element.id) { index, value in
-                        Button { withAnimation(.easeInOut(duration: 0.2)) { stage = value } } label: {
-                            VStack(spacing: 6) {
-                                Text("\(index+1)").font(.caption2.bold()).frame(width: 20, height: 20).background(stage == value ? hexaGold : .white.opacity(0.08), in: Circle()).foregroundStyle(stage == value ? hexaNavy : .secondary)
-                                Text(value.rawValue).font(.headline.monospacedDigit())
-                                Text(shortTitle(value)).font(.system(size: 10))
-                            }.frame(width: 75).padding(.vertical, 10)
-                                .background(stage == value ? hexaGold.opacity(0.14) : Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
-                        }.buttonStyle(.plain).foregroundStyle(stage == value ? hexaGold : .secondary)
-                            .id(value.id).accessibilityIdentifier("guide-stage-" + value.rawValue)
-                            .accessibilityLabel("Stade \(value.rawValue), \(value.title)").accessibilityAddTraits(stage == value ? .isSelected : [])
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(stage.title).font(.headline)
+                Spacer()
+                Text("Stade " + stage.rawValue).font(.caption.monospacedDigit()).foregroundStyle(.mint)
+            }
+            HStack(spacing: 4) {
+                ForEach(Stage.allCases) { value in
+                    Button { stage = value } label: {
+                        VStack(spacing: 7) {
+                            Text(value.rawValue).font(.subheadline.monospacedDigit().bold())
+                            Capsule().fill(stage == value ? Color.mint : Color.white.opacity(0.13)).frame(height: 3)
+                        }.padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.plain).foregroundStyle(stage == value ? Color.mint : .secondary)
+                     .accessibilityIdentifier("guide-stage-" + value.rawValue)
+                     .accessibilityLabel("Stade " + value.rawValue + ", " + value.title)
+                     .accessibilityAddTraits(stage == value ? .isSelected : [])
                 }
-            }.onChange(of: stage) { _, value in withAnimation { proxy.scrollTo(value.id, anchor: .center) } }
+            }
         }
     }
-    private func shortTitle(_ value: Stage) -> String {
-        switch value { case .opening: return "Ouverture"; case .early: return "Début"; case .mid: return "Milieu"; case .transition: return "Transition"; case .late: return "Fin"; case .end: return "Final" }
-    }
 }
+
 struct TacticalBoard: View {
     let comp: MetaComp?
     let board: GuideBoard

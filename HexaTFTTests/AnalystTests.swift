@@ -25,6 +25,21 @@ final class AnalystTests: XCTestCase {
         XCTAssertEqual(MetaStore(directory: dir).currentPublicMeta?.pack.patch, "19.1")
     }
 
+    @MainActor func testOfficialBaseAcceptsPublishedHotfixAndRetainsItWhenSourceLags() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var page = try rolloverPage(patch: "19.1b", set: 19)
+        let meta = MetaStore(directory: dir, refreshServices: .init(latestOfficialPatch: { "19.1" },
+            liveEUW: { "16.23.1" }, reference: { _ in throw DataIssue.invalid("absent") }, publicMeta: { _ in page }))
+        await meta.refresh(reference: nil)
+        XCTAssertEqual(meta.currentPublicMeta?.pack.patch, "19.1b")
+        page = try rolloverPage(patch: "19.1", set: 19)
+        await meta.refresh(reference: nil)
+        XCTAssertEqual(meta.detectedPatch, "19.1b")
+        XCTAssertEqual(meta.currentPublicMeta?.pack.patch, "19.1b")
+        XCTAssertFalse(OPGGMetaSnapshot.matchesOfficial("19.10b", "19.1"))
+    }
+
     func testReleasePublicationOpensWithRealCompleteCompositions() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "launch-meta", withExtension: "json"))
         let seed = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: url))
@@ -32,7 +47,7 @@ final class AnalystTests: XCTestCase {
         let patch = try XCTUnwrap(seed["patch"]), build = try XCTUnwrap(seed["build"])
         let ref = try XCTUnwrap(page.reference(branch: build, patch: patch, officialPatch: patch))
         let feed = try XCTUnwrap(page.snapshot(reference: ref, branch: build, patch: patch))
-        XCTAssertEqual(feed.pack.data.count, 45, "One source board repeats a champion and is excluded")
+        XCTAssertEqual(feed.pack.data.count, 41, "One source board repeats a champion and is excluded")
         for comp in feed.pack.data {
             let route = try XCTUnwrap(OPGGProgression(comp: comp, reference: ref), comp.comp_id)
             for stage in Stage.allCases {

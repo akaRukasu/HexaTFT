@@ -1,6 +1,13 @@
 import Foundation
 
 struct OPGGMetaSnapshot: Codable {
+    static func matchesOfficial(_ published: String?, _ official: String?) -> Bool {
+        guard let published, let official else { return false }
+        if published == official { return true }
+        guard let last = published.utf8.last, (97...122).contains(last) else { return false }
+        return String(published.dropLast()) == official
+    }
+
     static let source = URL(string: "https://op.gg/fr/tft/meta-trends/comps")!
     struct Audience: Codable, Hashable {
         let region: String
@@ -72,7 +79,7 @@ struct OPGGMetaSnapshot: Codable {
         // complete the live catalogue while CommunityDragon publishes its build.
         func reference(branch: String, patch: String, officialPatch: String? = nil) -> ReferenceData? {
             guard publishedPatch == patch, let set = setNumber,
-                  (officialPatch == patch || MetaStore.patchNumber(for: branch, set: set) == patch),
+                  (OPGGMetaSnapshot.matchesOfficial(patch, officialPatch) || MetaStore.patchNumber(for: branch, set: set) == patch),
                   patch.split(separator: ".").first.map(String.init) == set,
                   let metadata = page.object(data["metadata"]),
                   metadata["currentPatch"] as? String == patch, !isAnalyzing,
@@ -107,7 +114,7 @@ struct OPGGMetaSnapshot: Codable {
         func snapshot(reference: ReferenceData, branch: String, patch: String?, audience: Audience = .global) -> OPGGMetaSnapshot? {
             guard let generation = page.object(data["generation"]),
                   let set = generation["set"] as? Int, reference.entries.first?.set == String(set),
-                  let version = generation["patch"] as? String, version.range(of: #"^\d{1,2}\.\d{1,2}$"#, options: .regularExpression) != nil,
+                  let version = generation["patch"] as? String, version.range(of: #"^\d{1,2}\.\d{1,2}[a-z]?$"#, options: .regularExpression) != nil,
                   patch == nil || patch == version,
                   reference.version.hasPrefix(branch + "."),
                   let metadata = page.object(data["metadata"]),
