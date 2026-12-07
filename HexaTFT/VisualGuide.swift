@@ -232,19 +232,26 @@ struct VisualTimeline: View {
                 Text("Stade " + stage.rawValue).font(.caption.monospacedDigit()).foregroundStyle(.mint)
             }
             HStack(spacing: 4) {
-                ForEach(Stage.allCases) { value in
-                    Button { stage = value } label: {
-                        VStack(spacing: 7) {
-                            Text(value.rawValue).font(.subheadline.monospacedDigit().bold())
-                            Capsule().fill(stage == value ? Color.mint : Color.white.opacity(0.13)).frame(height: 3)
-                        }.padding(.horizontal, 4).frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.plain).foregroundStyle(stage == value ? Color.mint : .secondary)
-                     .accessibilityIdentifier("guide-stage-" + value.rawValue)
-                     .accessibilityLabel("Stade " + value.rawValue + ", " + value.title)
-                     .accessibilityAddTraits(stage == value ? .isSelected : [])
+                ForEach(Stage.allCases, id: \.self) { value in
+                    stageButton(value)
                 }
             }
         }
+    }
+    private func stageButton(_ value: Stage) -> some View {
+        let chosen = stage == value
+        let tint: Color = chosen ? Color.mint : Color.gray
+        return Button(action: { stage = value }) {
+            VStack(spacing: 7) {
+                Text(value.rawValue).font(.subheadline).bold().monospacedDigit()
+                Capsule().fill(tint).frame(height: 3)
+            }.padding(.horizontal, 4).frame(maxWidth: .infinity).frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(tint)
+        .accessibilityIdentifier("guide-stage-" + value.rawValue)
+        .accessibilityLabel(Text("Stade " + value.rawValue + ", " + value.title))
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
