@@ -268,6 +268,14 @@ final class HexaTFTUITests: XCTestCase {
         app.launchEnvironment["HEXA_LAUNCH_PUBLICATION"] = "1"
         app.launch()
         XCTAssertTrue(app.staticTexts["PATCH 19.1c"].waitForExistence(timeout: 12))
+        snapshot("49-accueil")
+        app.buttons["meta-kit"].tap()
+        let choice = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "kit-champion:")).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 10))
+        choice.tap()
+        snapshot("50-depart")
+        app.buttons["kit-apply"].tap()
+        XCTAssertTrue(app.buttons["Effacer"].waitForExistence(timeout: 8))
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "meta-opgg-")).firstMatch
         reveal(card, in: app)
         card.tap()
@@ -288,7 +296,18 @@ final class HexaTFTUITests: XCTestCase {
         pin.tap()
         app.tabBars.buttons["Partie"].tap()
         XCTAssertTrue(app.buttons["session-freeze-guide"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["guide-stage-level"].label.contains("2-1"))
         snapshot("46-compagnon-set19")
+        for stage in ["2-5", "3-2", "4-1", "5-1", "6-1", "2-1"] {
+            app.buttons["guide-stage-" + stage].tap()
+            XCTAssertTrue(app.staticTexts["guide-stage-level"].label.contains(stage))
+            XCTAssertGreaterThan(units.count, 0)
+        }
+        let found = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "found-")).firstMatch
+        reveal(found, in: app)
+        found.tap()
+        XCTAssertTrue(found.isSelected)
+        snapshot("51-partie-suivi")
     }
 
     @MainActor func testMetaNewPatchImportsStatsWhileReferenceBuildIsUnavailable() throws {

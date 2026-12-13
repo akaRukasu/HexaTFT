@@ -112,25 +112,33 @@ struct CompanionView: View {
     private func updateIdleTimer() { UIApplication.shared.isIdleTimerDisabled = active && stayAwake && scenePhase == .active }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                PatchPicker()
-                SessionPracticeCard()
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if composition == nil { PatchPicker() }
                 if let composition {
-                    Text(composition.title(frozenReference ?? store.reference)).font(.title2.bold())
-                    SessionFocus(comp: composition, reference: frozenReference ?? store.reference, stage: store.state.stage)
-                    HStack {
-                        Label(frozen == nil ? "Guide actualisable" : "Guide figé pour cette session",systemImage:frozen == nil ? "arrow.trianglehead.2.clockwise.rotate.90" : "lock.fill").font(.caption).foregroundStyle(.mint)
-                        Spacer()
-                        Button(frozen == nil ? "Figer" : "Actualiser le guide") {
-                            if frozen == nil { frozen = composition; frozenReference = store.reference } else { frozen = nil; frozenReference = nil }
-                        }.buttonStyle(.bordered).accessibilityIdentifier("session-freeze-guide")
-                    }
-                    VisualCompositionGuide(comp: composition, stage: Binding(get: { store.state.stage }, set: { store.setStage($0) }))
-                        .environment(\.guideReference, frozenReference)
+                    let ref = frozenReference ?? meta.reference
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(composition.title(ref)).font(.title2.bold())
+                        HStack {
+                            Label(frozen == nil ? "Guide actualisable" : "Guide figé pour cette session",
+                                  systemImage: frozen == nil ? "arrow.triangle.2.circlepath" : "lock.fill")
+                                .font(.caption.bold()).foregroundStyle(.mint)
+                            Spacer()
+                            Button(frozen == nil ? "Figer" : "Actualiser le guide") {
+                                if frozen == nil { frozen = composition; frozenReference = meta.reference }
+                                else { frozen = nil; frozenReference = nil }
+                            }.buttonStyle(.bordered).accessibilityIdentifier("session-freeze-guide")
+                        }
+                    }.padding(14).frame(maxWidth: .infinity, minHeight: 105, alignment: .bottomLeading)
+                        .background(LineupArtwork(comp: composition, reference: ref)).clipShape(RoundedRectangle(cornerRadius: 18))
+                    VisualCompositionGuide(comp: composition, stage: Binding(get: { store.state.stage }, set: { store.setStage($0) }), playing: true)
+                        .environment(\.guideReference, ref)
+                        .id(composition.id)
+                    SessionPracticeCard()
                     EquipmentRoster(comp: composition)
-                        .environment(\.guideReference, frozenReference)
+                        .environment(\.guideReference, ref)
                     NavigationLink(composition.stats == nil ? "Guide complet" : "Guide complet et statistiques") { MetaDetail(comp: composition) }.buttonStyle(.bordered)
                     Toggle("Garder l’écran allumé ici", isOn: $stayAwake)
+                    PatchPicker()
                 } else if let pinned = store.state.pinnedID,
                           let archived = meta.archives.first(where: { $0.pack.data.contains(where: { $0.id == pinned }) ||
                               ($0.pack.patch == "18.6" && LiveGuideCatalogue.guides.contains(where: { $0.id == pinned })) }) {
@@ -157,13 +165,15 @@ struct CompanionView: View {
                     Text("L’étape sélectionnée et le plan épinglé sont sauvegardés sur cet iPhone.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
+                    SessionPracticeCard()
                     Text("Choisir mon plan de partie").font(.title2.bold())
                     if meta.selection.channel == .live, let feed = meta.currentPublicMeta {
                         Text("Patch " + (feed.pack.patch ?? "—") + " · " + feed.scope).font(.caption).foregroundStyle(.secondary)
                         let candidates = feed.pack.data.sorted { ($0.stats?.top_4_percent ?? 0) > ($1.stats?.top_4_percent ?? 0) }
-                        ForEach(candidates.prefix(3)) { comp in
+                        ForEach(candidates) { comp in
                             Panel {
                                 Text(comp.title(meta.reference)).font(.headline)
+                                MetaRoster(keys: comp.units.map(\.name), reference: meta.reference)
                                 if let stats = comp.stats {
                                     Text("Top 4 dans " + stats.top_4_percent.formatted(.percent.precision(.fractionLength(1))) +
                                         " · " + stats.nb_games.formatted() + " plateaux").font(.caption)
@@ -183,37 +193,5 @@ struct CompanionView: View {
         .onChange(of: stayAwake) { _, _ in updateIdleTimer() }
         .onChange(of: scenePhase) { _, _ in updateIdleTimer() }
         .onChange(of: store.state.pinnedID) { _, _ in frozen = nil; frozenReference = nil }
-    }
-}
-
-private struct SessionFocus: View {
-    let comp: MetaComp
-    let reference: ReferenceData?
-    let stage: Stage
-    var body: some View {
-        let brief = GuideBrief(comp: comp, reference: reference, stage: stage)
-        VStack(alignment: .leading, spacing: 12) {
-            Label(stage.rawValue + " · " + stage.title, systemImage: "scope")
-                .font(.headline).foregroundStyle(.mint)
-            if let action = brief.checkpoints.first { Text(action).font(.subheadline) }
-            ForEach([("Porteur", brief.primary), ("Première ligne", brief.tank)], id: \.0) { role, key in
-                if let key, let champion = reference?.champion(key: key) {
-                    HStack {
-                        EntryIcon(entry: champion, size: 40)
-                        VStack(alignment: .leading) {
-                            Text(role).font(.caption).foregroundStyle(.secondary)
-                            Text(champion.name).font(.headline)
-                        }
-                        Spacer()
-                        ForEach(Array((comp.units.first { $0.name == key }?.items ?? []).prefix(3).enumerated()), id: \.offset) { _, item in
-                            if let entry = reference?.entries.first(where: { $0.id == "item:" + item }) {
-                                EntryIcon(entry: entry, size: 28).accessibilityHidden(false).accessibilityLabel(entry.name)
-                            }
-                        }
-                    }
-                }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding()
-         .background(.mint.opacity(0.09), in: RoundedRectangle(cornerRadius: 18))
     }
 }

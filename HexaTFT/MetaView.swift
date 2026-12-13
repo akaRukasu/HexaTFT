@@ -25,6 +25,8 @@ struct MetaView: View {
     @State private var showingObservations = true
     @State private var provider: MetaObservation.Provider?
     @State private var easierComps = false
+    @State private var startingKit = Set<String>()
+    @State private var pickingKit = false
     @State private var showPastReadings = false
     @State private var showOriginalReadings = false
     private var localAudience: OPGGMetaSnapshot.Audience? {
@@ -61,24 +63,13 @@ struct MetaView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if meta.selection.channel == .live, let feed = meta.currentPublicMeta {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Image("HexaLogo").resizable().scaledToFit().frame(width: 40, height: 40)
-                            Text("HEXA").font(.headline.bold()).tracking(3)
-                            Spacer()
-                            Text("Patch " + (feed.pack.patch ?? "—")).font(.subheadline.bold()).foregroundStyle(.mint)
-                        }
-                        Text("Préparer ma partie").font(.largeTitle.bold())
-                        Text("\(feed.pack.data.count) compositions · " + feed.scope).font(.caption).foregroundStyle(.secondary)
-                        if let pinned = feed.pack.data.first(where: { $0.id == store.state.pinnedID }) {
-                            NavigationLink {
-                                MetaDetail(comp: pinned, snapshot: PatchSnapshot(pack: feed.pack, reference: meta.live?.reference, provider: "OP.GG"))
-                            } label: {
-                                Label("Reprendre " + pinned.title(meta.live?.reference), systemImage: "pin.fill")
-                            }.buttonStyle(.bordered)
-                        }
-                    }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
-                     .background(LinearGradient(colors: [.mint.opacity(0.18), hexaNavy], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 22))
+                    HStack(spacing: 10) {
+                        Image("HexaLogo").resizable().scaledToFit().frame(width: 34, height: 34)
+                        Text("HEXA").font(.headline.weight(.black)).tracking(3)
+                        Spacer()
+                        Text("OP.GG · " + feed.publishedAt.formatted(date: .abbreviated, time: .shortened))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.mint)
+                    }
                 } else { HexaBrand() }
                 PatchPicker()
                 HStack {
@@ -131,6 +122,12 @@ struct MetaView: View {
             }
         }
         .onChange(of: meta.selection) { _, _ in style = "Tous"; gems = false }
+        .onChange(of: meta.live?.pack.set) { _, _ in startingKit.removeAll() }
+        .sheet(isPresented: $pickingKit) {
+            if let feed = meta.currentPublicMeta, let ref = meta.live?.reference {
+                StartingKitPicker(feed: feed, reference: ref, selection: $startingKit)
+            }
+        }
     }
     private var observations: some View {
         let snapshot = meta.radar
@@ -142,28 +139,22 @@ struct MetaView: View {
         })
         let includesArchives = provider == nil
         return Group {
-            HStack {
-                Label("Compositions du patch", systemImage: "chart.bar.xaxis").font(.headline)
-                Spacer()
+            HStack(spacing: 14) {
+                Button { pickingKit = true } label: {
+                    Label(startingKit.isEmpty ? "Mon départ" : "Départ · \(startingKit.count)", systemImage: "square.grid.2x2.fill")
+                        .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 32)
+                }.buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(hexaNavy)
+                    .disabled(published == nil).accessibilityIdentifier("meta-kit")
+                NavigationLink { SourcesView() } label: { Image(systemName: "globe").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Comparer les sources").accessibilityIdentifier("meta-current-sources")
                 Button {
                     Task { await meta.refresh(reference: store.reference) }
                 } label: {
-                    if meta.refreshing {
-                        ProgressView().accessibilityLabel("Actualisation en cours")
-                    } else {
-                        Label("Actualiser", systemImage: "arrow.clockwise")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .disabled(meta.refreshing)
-                .accessibilityIdentifier("meta-refresh-now")
+                    if meta.refreshing { ProgressView() }
+                    else { Image(systemName: "arrow.clockwise") }
+                }.frame(width: 44, height: 44).disabled(meta.refreshing)
+                    .accessibilityLabel("Actualiser").accessibilityIdentifier("meta-refresh-now")
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Label("Vérification automatique · 30 s dans l’app", systemImage: "arrow.triangle.2.circlepath")
-                if let checked = meta.publicMetaCheckedAt {
-                    Text("Dernier contrôle : " + checked.formatted(date: .abbreviated, time: .standard))
-                }
-            }.font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("meta-refresh-status")
             if let localAudience {
                 Picker("Population", selection: Binding(get: { meta.publicMetaAudience }, set: { audience in
                     Task { await changeAudience(audience) }
@@ -172,22 +163,13 @@ struct MetaView: View {
                     Text(localAudience.region.uppercased()).tag(localAudience)
                 }.pickerStyle(.segmented).disabled(meta.refreshing)
             }
-            NavigationLink {
-                SourcesView()
-            } label: {
-                Label("Comparer les sources", systemImage: "globe")
-            }.buttonStyle(.bordered).accessibilityIdentifier("meta-current-sources")
             if let published {
-                Button {
-                    showPastReadings.toggle()
-                } label: {
-                    Label(showPastReadings ? "Masquer les relevés multisources" : "Relevés multisources",
-                          systemImage: showPastReadings ? "chevron.up" : "chevron.down")
-                }.buttonStyle(.bordered)
-                if showPastReadings {
-                    legacyReadings(snapshot, readings: readings, catalogue: catalogue, compatible: compatible, includesArchives: includesArchives)
-                }
                 liveComps(published)
+                DisclosureGroup("Relevés multisources", isExpanded: $showPastReadings) {
+                    if showPastReadings {
+                        legacyReadings(snapshot, readings: readings, catalogue: catalogue, compatible: compatible, includesArchives: includesArchives)
+                    }
+                }
             } else {
                 if meta.refreshing { ProgressView("Vérification de la méta OP.GG") }
                 else if meta.publicMetaIsFromOlderBuild || meta.hasPendingLiveBuild {
@@ -234,46 +216,77 @@ struct MetaView: View {
 
     private func liveComps(_ feed: OPGGMetaSnapshot) -> some View {
         let snapshot = PatchSnapshot(pack: feed.pack, reference: meta.live?.reference, provider: "OP.GG")
-        let comps = sort.guides(feed.pack.data.filter { comp in
+        let eligible = feed.pack.data.filter { comp in
             (!easierComps || (comp.publishedPlan?.difficulty ?? 3) <= 2 && comp.publishedPlan?.requirements.isEmpty == true) &&
             (query.isEmpty || searchable(comp).localizedStandardContains(query))
-        }) { comp in
-            guard let stats = comp.stats else { return -.infinity }
-            return sort.score(average: stats.avg_placement, top4: stats.top_4_percent, top1: stats.top_1_percent)
+        }
+        let matches = eligible.map { KitMatch(comp: $0, shared: $0.kitMatches(startingKit)) }
+        let ranked = matches.sorted { left, right in
+            if left.shared.count != right.shared.count { return left.shared.count > right.shared.count }
+            let a = score(left.comp), b = score(right.comp)
+            return a == b ? left.comp.id < right.comp.id : a > b
         }
         return Group {
-            Panel {
-                Label("OP.GG · Patch \(feed.pack.patch ?? "—")", systemImage: "chart.bar.xaxis").font(.headline)
-                Text(feed.scope).font(.caption).foregroundStyle(.secondary)
-                Text("Données publiées le " + feed.publishedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(.subheadline)
-                if let checked = meta.publicMetaCheckedAt {
-                    Text("Vérifiées par Hexa le " + checked.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption).foregroundStyle(.secondary)
+            if let error = meta.publicMetaError {
+                Label(error, systemImage: "clock.arrow.circlepath").font(.caption).foregroundStyle(.orange)
+            } else if Date.now.timeIntervalSince(feed.publishedAt) > 86_400 {
+                Label("Dernier relevé publié il y a plus de 24 h", systemImage: "clock").font(.caption).foregroundStyle(.orange)
+            }
+            if let pinned = feed.pack.data.first(where: { $0.id == store.state.pinnedID }) {
+                NavigationLink { MetaDetail(comp: pinned, snapshot: snapshot) } label: {
+                    Label("Reprendre " + pinned.title(snapshot.reference), systemImage: "pin.fill").font(.subheadline.bold())
                 }
-                if let error = meta.publicMetaError {
-                    Label(error, systemImage: "clock.arrow.circlepath").font(.caption).foregroundStyle(.orange)
-                } else if Date.now.timeIntervalSince(feed.publishedAt) > 86_400 {
-                    Label("Dernier relevé publié il y a plus de 24 h", systemImage: "clock").font(.caption).foregroundStyle(.orange)
+            }
+            if !startingKit.isEmpty {
+                HStack {
+                    KitIcons(ids: startingKit, reference: snapshot.reference)
+                    Spacer()
+                    Button("Effacer") { startingKit.removeAll() }.font(.caption.bold())
                 }
-                Toggle("Compos faciles ou moyennes sans prérequis signalé", isOn: $easierComps)
-                    .font(.subheadline)
+                Text("D’abord les compos qui reprennent le plus de tes champions et objets, puis le tri choisi.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
                 Picker("Trier", selection: $sort) {
-                    Text(MetaSort.top4.rawValue).tag(MetaSort.top4)
-                    Text(MetaSort.top1.rawValue).tag(MetaSort.top1)
-                    Text(MetaSort.average.rawValue).tag(MetaSort.average)
+                    ForEach([MetaSort.top4, .top1, .average], id: \.self) { Text($0.rawValue).tag($0) }
                     if sort == .discovery { Text(MetaSort.discovery.rawValue).tag(MetaSort.discovery) }
                 }.pickerStyle(.segmented)
+                Button { easierComps.toggle() } label: {
+                    Image(systemName: easierComps ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                        .font(.title2).frame(width: 40, height: 40)
+                }.accessibilityLabel("Compos faciles ou moyennes sans prérequis signalé")
             }
-            ForEach(comps) { comp in
-                NavigationLink { MetaDetail(comp: comp, snapshot: snapshot) } label: {
-                    MetaCard(comp: comp)
-                }.buttonStyle(.plain).accessibilityIdentifier("meta-opgg-" + comp.comp_id)
+            if easierComps { Text("Facile ou moyenne · sans prérequis signalé").font(.caption).foregroundStyle(.mint) }
+            if let first = ranked.first {
+                NavigationLink { MetaDetail(comp: first.comp, snapshot: snapshot) } label: {
+                    FeaturedLineup(comp: first.comp, reference: snapshot.reference, matches: first.shared, total: startingKit.count)
+                }.buttonStyle(.plain).accessibilityIdentifier("meta-opgg-" + first.comp.comp_id)
             }
-            if comps.isEmpty {
-                ContentUnavailableView("Aucune compo pour ces filtres", systemImage: "magnifyingglass")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(feed.scope).font(.caption.bold())
+                Text("Vérification auto · 30 s dans l’app" + (meta.publicMetaCheckedAt.map { " · " + $0.formatted(date: .omitted, time: .standard) } ?? ""))
+                    .font(.caption2).foregroundStyle(.secondary)
+            }.accessibilityIdentifier("meta-refresh-status")
+            ForEach(Array(ranked.dropFirst()), id: \.comp.id) { row in
+                NavigationLink { MetaDetail(comp: row.comp, snapshot: snapshot) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !startingKit.isEmpty {
+                            HStack {
+                                Text("\(row.shared.count)/\(startingKit.count) en commun").font(.caption.bold()).foregroundStyle(.mint)
+                                KitIcons(ids: row.shared, reference: snapshot.reference)
+                            }
+                        }
+                        MetaCard(comp: row.comp)
+                    }
+                }.buttonStyle(.plain).accessibilityIdentifier("meta-opgg-" + row.comp.comp_id)
             }
+            if ranked.isEmpty { ContentUnavailableView("Aucune compo pour ces filtres", systemImage: "magnifyingglass") }
         }
+    }
+
+    private func score(_ comp: MetaComp) -> Double {
+        guard let stats = comp.stats else { return -.infinity }
+        return sort.score(average: stats.avg_placement, top4: stats.top_4_percent, top1: stats.top_1_percent)
     }
 
     private func legacyReadings(_ snapshot: MetaRadarSnapshot, readings: [MetaObservation],
@@ -468,7 +481,10 @@ struct MetaCard: View {
         Panel {
             HStack(alignment: .top) {
                 if comp.publishedPlan != nil {
-                    Image(systemName: "chart.bar.xaxis").font(.title2).foregroundStyle(.mint).frame(width: 35, height: 40)
+                    if let key = comp.publishedPlan?.primaryUnit, let entry = meta.reference?.champion(key: key) {
+                        EntryIcon(entry: entry, size: 48)
+                    }
+                    Text(comp.tier).font(.headline.bold()).foregroundStyle(hexaGold)
                 } else if comp.authored != nil {
                     Image(systemName: "hexagon").font(.title2).foregroundStyle(.mint).frame(width: 35, height: 40)
                 } else {
@@ -656,8 +672,8 @@ struct MetaDetail: View {
                     }
                     Text(reading?.title ?? comp.title(reference)).font(.largeTitle.bold())
                     Text(context).font(.caption).foregroundStyle(.secondary)
-                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                 .background(LinearGradient(colors: [.mint.opacity(0.18), hexaNavy], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
+                }.padding(16).frame(maxWidth: .infinity, minHeight: 130, alignment: .bottomLeading)
+                 .background(LineupArtwork(comp: comp, reference: reference)).clipShape(RoundedRectangle(cornerRadius: 20))
                 actions
                 VisualCompositionGuide(comp: comp, stage: $stage, showFinal: snapshot != nil && comp.publishedPlan == nil)
                 if let reading {
@@ -845,5 +861,155 @@ struct CompositionEvidence: View {
         if let stars = condition.unit_star_level { return entry.name + " · " + String(stars) + " ★" }
         if let count = condition.trait_min_count { return entry.name + " · palier " + String(count) }
         return entry.name
+    }
+}
+
+extension MetaComp {
+    var kitIDs: Set<String> {
+        Set(units.flatMap { unit in ["champion:" + unit.name] + (unit.items ?? []).map { "item:" + $0 } })
+    }
+
+    func kitMatches(_ selection: Set<String>) -> Set<String> {
+        selection.isEmpty ? [] : selection.intersection(kitIDs)
+    }
+}
+
+private struct KitMatch {
+    let comp: MetaComp
+    let shared: Set<String>
+}
+
+private struct KitIcons: View {
+    let ids: Set<String>
+    let reference: ReferenceData?
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(ids.sorted(), id: \.self) { id in
+                    if let entry = reference?.entries.first(where: { $0.id == id }) {
+                        EntryIcon(entry: entry, size: 27).accessibilityHidden(false).accessibilityLabel(entry.name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct StartingKitPicker: View {
+    let feed: OPGGMetaSnapshot
+    let reference: ReferenceData
+    @Binding var selection: Set<String>
+    @State private var kind = "champion"
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+    private var choices: [ReferenceEntry] {
+        let ids = Set(feed.pack.data.flatMap(\.kitIDs))
+        return reference.entries.filter {
+            $0.kind == kind && ids.contains($0.id) && (query.isEmpty || $0.name.localizedStandardContains(query))
+        }.sorted { ($0.cost, $0.name) < ($1.cost, $1.name) }
+    }
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                Picker("Type", selection: $kind) {
+                    Text("Champions").tag("champion")
+                    Text("Objets terminés").tag("item")
+                }.pickerStyle(.segmented)
+                if !selection.isEmpty {
+                    HStack {
+                        KitIcons(ids: selection, reference: reference)
+                        Button("Effacer") { selection.removeAll() }
+                    }
+                }
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8)], spacing: 12) {
+                        ForEach(choices) { entry in
+                            Button {
+                                if selection.contains(entry.id) { selection.remove(entry.id) }
+                                else { selection.insert(entry.id) }
+                            } label: {
+                                VStack(spacing: 6) {
+                                    EntryIcon(entry: entry, size: 52)
+                                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(selection.contains(entry.id) ? Color.mint : Color.clear, lineWidth: 3))
+                                        .overlay(alignment: .topTrailing) {
+                                            if selection.contains(entry.id) {
+                                                Image(systemName: "checkmark.circle.fill").foregroundStyle(hexaNavy, .mint).offset(x: 4, y: -4)
+                                            }
+                                        }
+                                    Text(entry.name).font(.caption2.bold()).lineLimit(2, reservesSpace: true)
+                                }.padding(.top, 5)
+                            }.buttonStyle(.plain).accessibilityIdentifier("kit-" + entry.id)
+                                .accessibilityAddTraits(selection.contains(entry.id) ? .isSelected : [])
+                        }
+                    }
+                }
+                Button { dismiss() } label: {
+                    Text("Voir les compositions").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 7)
+                }.buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(hexaNavy)
+                    .accessibilityIdentifier("kit-apply")
+            }.padding(.horizontal).background(hexaNavy).navigationTitle("Mon départ")
+                .navigationBarTitleDisplayMode(.inline).searchable(text: $query, prompt: "Rechercher")
+                .onChange(of: kind) { _, _ in query = "" }
+        }
+    }
+}
+
+struct LineupArtwork: View {
+    let comp: MetaComp
+    let reference: ReferenceData?
+    private var portrait: ReferenceEntry? {
+        (comp.publishedPlan?.primaryUnit ?? comp.carry_units?.first).flatMap { reference?.champion(key: $0) }
+    }
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                LinearGradient(colors: [hexaNavy, Color.teal.opacity(0.55)], startPoint: .bottomLeading, endPoint: .topTrailing)
+                if let url = portrait?.splashURL ?? portrait?.imageURL {
+                    AsyncImage(url: URL(string: url)) { image in
+                        image.resizable().scaledToFill().frame(width: proxy.size.width, height: proxy.size.height).clipped()
+                    } placeholder: { Color.clear }
+                }
+                LinearGradient(colors: [hexaNavy.opacity(0.94), hexaNavy.opacity(0.1)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.clear, hexaNavy.opacity(0.94)], startPoint: .top, endPoint: .bottom)
+            }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
+        }.accessibilityHidden(true)
+    }
+}
+
+private struct FeaturedLineup: View {
+    let comp: MetaComp
+    let reference: ReferenceData?
+    let matches: Set<String>
+    let total: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(total == 0 ? comp.style.uppercased() : "\(matches.count)/\(total) EN COMMUN")
+                        .font(.caption.bold()).tracking(1).foregroundStyle(.mint)
+                    Spacer()
+                    Badge(text: "Tier " + comp.tier, color: hexaGold)
+                }
+                Spacer(minLength: 28)
+                Text(comp.title(reference)).font(.title.bold()).foregroundStyle(.white)
+                HStack {
+                    if let key = comp.publishedPlan?.primaryUnit, let unit = comp.units.first(where: { $0.name == key }) {
+                        ForEach(Array((unit.items ?? []).prefix(3).enumerated()), id: \.offset) { _, key in
+                            if let item = reference?.entries.first(where: { $0.id == "item:" + key }) {
+                                EntryIcon(entry: item, size: 28).accessibilityHidden(false).accessibilityLabel(item.name)
+                            }
+                        }
+                    }
+                    Spacer()
+                    Label("Guide", systemImage: "arrow.up.right").font(.subheadline.bold()).foregroundStyle(hexaGold)
+                }
+            }.padding(16).background(LineupArtwork(comp: comp, reference: reference))
+            VStack(alignment: .leading, spacing: 12) {
+                MetaRoster(keys: comp.units.map(\.name), reference: reference)
+                if let stats = comp.stats { StatsStrip(stats: stats, sampleLabel: "Plateaux") }
+                if let plan = comp.publishedPlan { PublishedPlanSummary(plan: plan) }
+            }.padding(.horizontal, 16).padding(.bottom, 16)
+        }.background(Color.white.opacity(0.065)).clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.mint.opacity(0.35)))
     }
 }

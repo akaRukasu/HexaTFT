@@ -29,13 +29,16 @@ struct VisualCompositionGuide: View {
     @GuideReference private var reference: ReferenceData?
     let comp: MetaComp
     @Binding var stage: Stage
+    let playing: Bool
+    @State private var collected = Set<String>()
     @State private var mode: String
     @State private var level = "6"
     @State private var option = 0
     @State private var selected: SelectedGuideUnit?
     @State private var progression: OPGGProgression?
 
-    init(comp: MetaComp, stage: Binding<Stage>, showFinal: Bool = false) {
+    init(comp: MetaComp, stage: Binding<Stage>, showFinal: Bool = false, playing: Bool = false) {
+        self.playing = playing
         self.comp = comp
         _stage = stage
         _mode = State(initialValue: showFinal ? "Final" : "Stades")
@@ -51,7 +54,7 @@ struct VisualCompositionGuide: View {
         switch mode {
         case "Final": return [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard]
         case "Niveaux":
-            if let progression { return Int(activeLevel).flatMap { progression.levels[$0] }.map { [$0] } ?? [] }
+            if let progression, let level = Int(activeLevel), let board = progression.levels[level] { return [board] }
             let variants = comp.guideBoards(level: activeLevel)
             return variants.isEmpty ? [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard] : variants
         default:
@@ -94,7 +97,7 @@ struct VisualCompositionGuide: View {
                     Text(isTraitDraft && $0 == "Niveaux" ? "Noyaux" : $0).tag($0)
                 }
             }.pickerStyle(.segmented).accessibilityIdentifier("guide-mode")
-            if comp.publishedPlan != nil, mode != "Final" {
+            if comp.publishedPlan != nil, mode != "Final", !playing {
                 Text("Étapes et placements proposés par Hexa · équipe finale OP.GG").font(.caption).foregroundStyle(.secondary)
             }
             if mode == "Stades" { VisualTimeline(stage: $stage) }
@@ -134,6 +137,10 @@ struct VisualCompositionGuide: View {
                     } else {
                         TacticalBoard(comp: comp, board: board, newUnits: board.keys.subtracting(previous?.keys ?? board.keys)) { selected = SelectedGuideUnit(id: $0) }
                     }
+                    if playing {
+                        SessionChecklist(board: board, comp: comp, collected: $collected)
+                    }
+                    if comp.publishedPlan != nil { UnlockConditions(comp: comp, board: board) }
                     HStack(spacing: 12) {
                         Label("Nouveau", systemImage: "plus.circle.fill").foregroundStyle(.mint)
                         if !isTraitDraft { Label("Objet cible", systemImage: "circle.dashed").foregroundStyle(hexaGold) }
@@ -142,7 +149,9 @@ struct VisualCompositionGuide: View {
                         Text(comp.publishedPlan != nil ? "Objets cibles OP.GG. Les pointillés indiquent un objectif ou un transfert proposé par Hexa." :
                             comp.authored == nil ? "Icônes pleines pour les objets observés, pointillés pour les objets visés ou à transférer." : "Équipement conseillé. Les pointillés indiquent les objets à transférer au porteur final.").font(.caption2).foregroundStyle(.secondary)
                     }
-                    if let key = comp.publishedPlan?.primaryUnit,
+                    if playing, let plan = comp.publishedPlan {
+                        SessionLoadouts(comp: comp, plan: plan) { selected = SelectedGuideUnit(id: $0) }
+                    } else if let key = comp.publishedPlan?.primaryUnit,
                        let carry = reference?.champion(key: key),
                        let unit = comp.units.first(where: { $0.name == key }) {
                         Button { selected = SelectedGuideUnit(id: key) } label: {
@@ -231,11 +240,6 @@ struct VisualTimeline: View {
     @Binding var stage: Stage
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(stage.title).font(.headline)
-                Spacer()
-                Text("Stade " + stage.rawValue).font(.caption.monospacedDigit()).foregroundStyle(.mint)
-            }
             HStack(spacing: 4) {
                 ForEach(Stage.allCases, id: \.self) { value in
                     stageButton(value)
@@ -245,12 +249,11 @@ struct VisualTimeline: View {
     }
     private func stageButton(_ value: Stage) -> some View {
         let chosen = stage == value
-        let tint: Color = chosen ? Color.mint : Color.gray
+        let tint: Color = chosen ? hexaNavy : Color.white.opacity(0.8)
         return Button(action: { stage = value }) {
-            VStack(spacing: 7) {
-                Text(value.rawValue).font(.subheadline).bold().monospacedDigit()
-                Capsule().fill(tint).frame(height: 3)
-            }.padding(.horizontal, 4).frame(maxWidth: .infinity).frame(minHeight: 44)
+            Text(value.rawValue).font(.subheadline).bold().monospacedDigit()
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(chosen ? Color.mint : Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .foregroundColor(tint)
@@ -269,8 +272,8 @@ struct TacticalBoard: View {
         VStack(spacing: 6) {
             Label("ADVERSAIRE", systemImage: "arrow.up").font(.system(size: 9, weight: .bold)).tracking(2).foregroundStyle(.secondary)
             GeometryReader { geometry in
-                let width = (geometry.size.width - 22) / 7.5
-                VStack(spacing: 8) {
+                let width = min(45, max(1, (geometry.size.width - 22) / 7.5))
+                VStack(spacing: 3) {
                     ForEach(0..<4, id: \.self) { row in
                         HStack(spacing: 3) {
                             ForEach(0..<7, id: \.self) { col in
@@ -280,12 +283,12 @@ struct TacticalBoard: View {
                         }.offset(x: row.isMultiple(of: 2) ? 0 : width / 2)
                     }
                 }
-            }.frame(height: cellHeight)
+                .frame(width: width * 7.5 + 18, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }.frame(height: 305)
             HStack { Text("PREMIÈRE LIGNE ↑"); Spacer(); Text("ARRIÈRE ↓") }.font(.system(size: 8)).foregroundStyle(.secondary)
         }
     }
-    // Width-dependent cell content reserves room for champion names and all 3 items.
-    private var cellHeight: CGFloat { 345 }
 }
 struct TacticalCell: View {
     @GuideReference private var reference: ReferenceData?
@@ -302,20 +305,20 @@ struct TacticalCell: View {
                 Button { select(key) } label: {
                     VStack(spacing: 3) {
                         ZStack(alignment: .topTrailing) {
-                            EntryIcon(entry: entry, size: width).frame(height: width * 1.1).clipShape(Hexagon())
+                            EntryIcon(entry: entry, size: width).frame(height: width * 0.99).clipShape(Hexagon())
                             Hexagon().stroke((comp?.carry_units ?? []).contains(key) ? hexaGold : .white.opacity(0.3), lineWidth: 1.5)
                             if isNew { Image(systemName: "plus.circle.fill").font(.system(size: 11)).foregroundStyle(.mint).background(hexaNavy, in: Circle()).offset(x: 2, y: -2) }
-                        }.frame(height: width * 1.1)
+                        }.frame(height: width * 0.99)
                         Text(entry.name).font(.system(size: 8, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                         if let comp { MicroItems(loadout: comp.loadout(for: key, on: board), width: width) }
                     }.frame(width: width)
                 }.buttonStyle(.plain).accessibilityIdentifier("board-unit-" + key)
                     .accessibilityLabel("\(entry.name), \(comp == nil ? "voir le champion" : "voir les objets")")
             } else {
-                Hexagon().fill(.white.opacity(0.035)).overlay(Hexagon().stroke(.white.opacity(0.1))).frame(width: width, height: width * 1.1)
+                Hexagon().fill(.white.opacity(0.035)).overlay(Hexagon().stroke(.white.opacity(0.1))).frame(width: width, height: width * 0.99)
                 Color.clear.frame(width: width, height: 25)
             }
-        }.frame(width: width, height: 78, alignment: .top)
+        }.frame(width: width, height: 74, alignment: .top)
     }
 }
 struct MicroItems: View {
@@ -528,5 +531,110 @@ struct TransferPortraits: View {
     private func portrait(_ key: String) -> some View {
         let entry = reference?.champion(key: key) ?? ReferenceEntry.boardEntity(key)
         return VStack(spacing: 5) { EntryIcon(entry: entry, size: 44); Text(entry.name).font(.caption).multilineTextAlignment(.center) }.frame(maxWidth: .infinity)
+    }
+}
+
+private struct SessionChecklist: View {
+    @GuideReference private var reference: ReferenceData?
+    let board: GuideBoard
+    let comp: MetaComp
+    @Binding var collected: Set<String>
+    var body: some View {
+        let missing = board.units.filter { !collected.contains($0.name) }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Mon plateau", systemImage: "checkmark.circle").font(.headline)
+                Spacer()
+                Text("\(board.units.count - missing.count)/\(board.units.count)").monospacedDigit().foregroundStyle(.mint)
+                if !collected.isEmpty {
+                    Button { collected.removeAll() } label: { Image(systemName: "arrow.counterclockwise") }
+                        .accessibilityLabel("Réinitialiser les champions trouvés")
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 6)], spacing: 8) {
+                ForEach(board.units) { unit in
+                    let found = collected.contains(unit.name)
+                    let entry = reference?.champion(key: unit.name) ?? ReferenceEntry.boardEntity(unit.name)
+                    Button {
+                        if found { collected.remove(unit.name) } else { collected.insert(unit.name) }
+                    } label: {
+                        VStack(spacing: 4) {
+                            EntryIcon(entry: entry, size: 38)
+                                .overlay(alignment: .bottomTrailing) {
+                                    Image(systemName: found ? "checkmark.circle.fill" : "plus.circle.fill")
+                                        .foregroundStyle(found ? Color.mint : Color.white).background(hexaNavy, in: Circle())
+                                }
+                            Text(entry.name).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                        }.padding(.vertical, 5).frame(maxWidth: .infinity)
+                            .background(found ? Color.mint.opacity(0.14) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
+                    }.buttonStyle(.plain).accessibilityIdentifier("found-" + unit.name)
+                        .accessibilityAddTraits(found ? .isSelected : [])
+                }
+            }
+            if missing.isEmpty {
+                Label("Équipe réunie · vérifie les objets et le placement", systemImage: "checkmark.seal.fill").foregroundStyle(.mint)
+            } else {
+                let key = missing.first(where: { $0.name == comp.publishedPlan?.primaryUnit })?.name ??
+                    missing.first(where: { $0.name == comp.publishedPlan?.frontline })?.name ?? missing[0].name
+                if let entry = reference?.champion(key: key) {
+                    Text("À chercher · " + entry.name + " · \(entry.cost) PO").foregroundStyle(hexaGold)
+                }
+            }
+        }.font(.subheadline.bold()).accessibilityElement(children: .contain)
+    }
+}
+
+private struct UnlockConditions: View {
+    @GuideReference private var reference: ReferenceData?
+    let comp: MetaComp
+    let board: GuideBoard
+    private var targets: [ReferenceEntry] {
+        comp.units.compactMap { unit in
+            guard let entry = reference?.champion(key: unit.name), entry.unlock?.isEmpty == false,
+                  board.keys.contains(unit.name) || comp.publishedPlan?.primaryUnit == unit.name ||
+                  board.itemTargets.values.contains(unit.name) else { return nil }
+            return entry
+        }
+    }
+    var body: some View {
+        ForEach(targets) { entry in
+            HStack(alignment: .top, spacing: 10) {
+                EntryIcon(entry: entry, size: 32)
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Débloquer " + entry.name, systemImage: "lock.open.fill").font(.subheadline.bold()).foregroundStyle(hexaGold)
+                    Text((entry.unlock ?? []).joined(separator: "\n")).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background(hexaGold.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}
+
+private struct SessionLoadouts: View {
+    @GuideReference private var reference: ReferenceData?
+    let comp: MetaComp
+    let plan: PublishedMetaPlan
+    let select: (String) -> Void
+    var body: some View {
+        ForEach([plan.primaryUnit, plan.frontline].compactMap { $0 }, id: \.self) { key in
+            if let entry = reference?.champion(key: key), let unit = comp.units.first(where: { $0.name == key }) {
+                Button { select(key) } label: {
+                    HStack(spacing: 8) {
+                        EntryIcon(entry: entry, size: 38)
+                        VStack(alignment: .leading) {
+                            Text(key == plan.primaryUnit ? "Carry cible" : "Tank cible").font(.caption).foregroundStyle(.secondary)
+                            Text(entry.name).font(.headline)
+                        }
+                        Spacer()
+                        ForEach(Array((unit.items ?? []).prefix(3).enumerated()), id: \.offset) { _, item in
+                            if let icon = reference?.entries.first(where: { $0.id == "item:" + item }) {
+                                EntryIcon(entry: icon, size: 26).accessibilityHidden(false).accessibilityLabel(icon.name)
+                            }
+                        }
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.padding(8).background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain)
+            }
+        }
     }
 }

@@ -26,6 +26,7 @@ struct OPGGProgression {
         func slots(_ key: String) -> Int { key == "DA_18_ElderDragon" ? 2 : 1 }
         let finalLevel = max(comp.units.reduce(0) { $0 + slots($1.name) }, plan.targetLevel ?? 0)
         let jungle = comp.units.contains { (entry($0.name)?.traitNames ?? []).contains("Jungle") }
+        func needsUnlock(_ key: String) -> Bool { entry(key)?.unlock?.isEmpty == false }
         let eligible = reference.entries.filter {
             $0.kind == "champion" && $0.set == set &&
             (1...4).contains($0.cost) && (set != "18" || !($0.traitNames ?? []).isEmpty) &&
@@ -60,7 +61,7 @@ struct OPGGProgression {
                 .flatMap { $0.stats.map(\.early_game_carry_api_name) }
             // A unit kept in the final roster must not be sold to transfer items.
             let options = (set == "18" ? curated + candidates : eligible).filter {
-                cost($0) <= 2 && !roster.contains($0) && eligible.contains($0)
+                cost($0) <= 2 && !needsUnlock($0) && !roster.contains($0) && eligible.contains($0)
             }
             if set == "18" { return options.first }
             let traits = Set(entry(target)?.traitNames ?? [])
@@ -94,15 +95,25 @@ struct OPGGProgression {
             var selected: [String] = []
             var targets: [String: String] = [:]
             var used = 0
+            func available(_ key: String) -> Bool {
+                guard cost(key) <= ceiling else { return false }
+                guard needsUnlock(key) else { return true }
+                guard roster.contains(key), stage != .opening else { return false }
+                let minimum = entry(key)?.unlock?.compactMap { condition -> Int? in
+                    guard condition.hasPrefix("Niveau de déblocage") else { return nil }
+                    return Int(condition.split(separator: " ").last ?? "")
+                }.max() ?? 0
+                return level >= minimum
+            }
             func add(_ key: String?) {
                 guard let key, !selected.contains(key), cost(key) <= ceiling, used + slots(key) <= level else { return }
                 selected.append(key); used += slots(key)
             }
-            if cost(primary) <= ceiling { add(primary) }
+            if available(primary) { add(primary) }
             else if let carryHolder { add(carryHolder); targets[carryHolder] = primary }
-            if let tank, cost(tank) <= ceiling { add(tank) }
+            if let tank, available(tank) { add(tank) }
             else if let tank, let tankHolder, tankHolder != carryHolder { add(tankHolder); targets[tankHolder] = tank }
-            let candidates = eligible.filter { cost($0) <= ceiling }
+            let candidates = eligible.filter(available)
             while used < level {
                 let existingTraits = selected.flatMap { entry($0)?.traitNames ?? [] }
                 let frontlineNeeded = selected.filter { front($0) }.count < min(3, level / 2)
