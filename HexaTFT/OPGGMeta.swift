@@ -51,9 +51,29 @@ struct OPGGMetaSnapshot: Codable {
         if let html = ProcessInfo.processInfo.environment["HEXA_OPGG_META_FIXTURE"] { return Page(html) }
         if ProcessInfo.processInfo.environment["HEXA_META_OFFLINE_TEST"] == "1" { return nil }
         #endif
-        guard let data = try? await DragonFeed.get(audience.url, max: 8_000_000),
-              let html = String(data: data, encoding: .utf8) else { return nil }
-        return await Task.detached(priority: .utility) { Page(html) }.value
+        for locale in ["fr", "en"] {
+            guard !Task.isCancelled else { return nil }
+            if let page = try? await load(audience: audience, locale: locale) { return page }
+        }
+        return nil
+    }
+
+    static func load(audience: Audience, locale: String) async throws -> Page {
+        var components = URLComponents(url: audience.url, resolvingAgainstBaseURL: false)
+        components?.path = "/\(locale)/tft/meta-trends/comps"
+        guard let url = components?.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.httpShouldHandleCookies = false
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        request.setValue(locale, forHTTPHeaderField: "Accept-Language")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.url?.host == url.host, data.count <= 8_000_000,
+              let html = String(data: data, encoding: .utf8) else { throw URLError(.badServerResponse) }
+        let decoded = await Task.detached(priority: .utility) { Page(html) }.value
+        guard let decoded else { throw DataIssue.invalid("Format du relevé OP.GG non reconnu.") }
+        return decoded
     }
 
     struct Page {

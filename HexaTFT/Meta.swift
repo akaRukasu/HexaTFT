@@ -553,7 +553,7 @@ struct MetaPack: Codable {
             try Task.checkCancellation()
             let current = live
             let currentBranch = current?.reference?.version.split(separator: ".").prefix(2).joined(separator: ".")
-            let needsReference = currentBranch != branch || current?.pack.patch == nil && current?.reference == nil
+            let needsReference = currentBranch != branch
             let mayRetryReference = retryReference || lastReferenceAttempt?.branch != branch ||
                 lastReferenceAttempt.map({ Date().timeIntervalSince($0.date) >= 300 }) == true
             let result = await publicResult
@@ -561,9 +561,11 @@ struct MetaPack: Codable {
             guard audience == publicMetaAudience else { return }
             let newerRoster = current?.provider == "OP.GG" && result?.publishedTimestamp != current?.reference?.retrievedAt
             let needsTFTCatalogue = hasPendingLiveBuild || newerRoster || current?.pack.patch != result?.publishedPatch || current?.pack.set != result?.setNumber
+            let sameCatalogue = currentBranch == branch && result?.setNumber == current?.pack.set
+            let knownPublisher = current?.provider == "OP.GG" && current?.pack.set == result?.setNumber
             if needsTFTCatalogue, let result, let patch = result.publishedPatch,
                !supersededByRiot(patch),
-               officialPatch != nil || current?.provider == "OP.GG" || result.setNumber == current?.pack.set && Self.patchNumber(for: branch, set: result.setNumber) == nil,
+               officialPatch != nil || knownPublisher || sameCatalogue,
                current?.pack.patch.map({ previous in
                    let order = patch.compare(previous, options: .numeric)
                    return order == .orderedDescending || (order == .orderedSame && (currentBranch == branch || officialPatch != nil))
@@ -660,7 +662,11 @@ struct MetaPack: Codable {
             let target = detectedPatch ?? branch
             if let old = result.publishedPatch, old != target {
                 if currentPublicMeta == nil { cachePreviousPublicMeta(result, patch: old, audience: audience) }
-                publicMetaError = "OP.GG indique le patch \(old) · version attendue \(target). Vérification en cours."
+                if old.compare(target, options: .numeric) == .orderedAscending {
+                    publicMetaError = "Patch EUW \(target) détecté · OP.GG publie encore le patch \(old)."
+                } else {
+                    publicMetaError = "OP.GG indique le patch \(old) · catalogue EUW en cours de vérification."
+                }
             } else {
                 publicMetaError = "Patch EUW \(target) détecté · publication des nouvelles statistiques en cours."
             }

@@ -77,7 +77,7 @@ struct MetaView: View {
                         Badge(text: "SET " + (meta.experimental?.entries.first?.set ?? "—"), color: hexaGold)
                         if let revision = meta.experimental?.version { Badge(text: "BUILD " + revision, color: .mint) }
                     } else {
-                        Badge(text: "SET " + ((meta.selection.channel == .live ? meta.officialPatch?.split(separator: ".").first.map(String.init) : nil) ?? meta.pack?.set ?? "—"), color: hexaGold)
+                        Badge(text: "SET " + ((meta.selection.channel == .live ? meta.detectedPatch?.split(separator: ".").first.map(String.init) : nil) ?? meta.pack?.set ?? "—"), color: hexaGold)
                         if meta.selection.channel == .live, meta.detectedPatch == nil, let build = meta.euwVersion {
                             Badge(text: "BUILD " + build, color: hexaGold)
                         } else {

@@ -71,8 +71,12 @@ final class AnalystTests: XCTestCase {
     }
 
     @MainActor func testNativeLiveOPGGPageContainsUsableGuides() async throws {
-        let result = await OPGGMetaSnapshot.fetch(audience: .global)
-        let page = try XCTUnwrap(result)
+        let page: OPGGMetaSnapshot.Page
+        do {
+            page = try await OPGGMetaSnapshot.load(audience: .global, locale: "fr")
+        } catch let error as URLError where error.code == .timedOut {
+            page = try await OPGGMetaSnapshot.load(audience: .global, locale: "en")
+        }
         if page.isAnalyzing { throw XCTSkip("OP.GG prépare le prochain patch") }
         let euw = try await DragonFeed.liveEUW()
         let branch = euw.split(separator: ".").prefix(2).joined(separator: ".")
