@@ -42,7 +42,7 @@ struct RootView: View {
             NavigationStack { TrackerView() }.tabItem { Label("Tracker", systemImage: "chart.xyaxis.line") }
             NavigationStack { UltimateLibraryView() }.tabItem { Label("Plus", systemImage: "ellipsis") }
         }
-        .onChange(of: meta.reference?.version, initial: true) { _, _ in store.showReference(meta.reference) }
+        .onChange(of: [meta.reference?.version, meta.reference?.retrievedAt], initial: true) { _, _ in store.showReference(meta.reference) }
         .onChange(of: scenePhase) { _, phase in if phase == .background { HexaApp.scheduleRefresh() } }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

@@ -78,8 +78,13 @@ struct OPGGMetaSnapshot: Codable {
         // OP.GG supplies a patch-specific roster as well as statistics. This can
         // complete the live catalogue while CommunityDragon publishes its build.
         func reference(branch: String, patch: String, officialPatch: String? = nil) -> ReferenceData? {
+            guard OPGGMetaSnapshot.matchesOfficial(patch, officialPatch) ||
+                MetaStore.patchNumber(for: branch, set: setNumber) == patch else { return nil }
+            return validatedRoster(branch: branch, patch: patch, includePatch: officialPatch != nil)
+        }
+
+        func validatedRoster(branch: String, patch: String, includePatch: Bool = true) -> ReferenceData? {
             guard publishedPatch == patch, let set = setNumber,
-                  (OPGGMetaSnapshot.matchesOfficial(patch, officialPatch) || MetaStore.patchNumber(for: branch, set: set) == patch),
                   patch.split(separator: ".").first.map(String.init) == set,
                   let metadata = page.object(data["metadata"]),
                   metadata["currentPatch"] as? String == patch, !isAnalyzing,
@@ -102,12 +107,13 @@ struct OPGGMetaSnapshot: Codable {
                     let id = kind + ":" + key
                     entries[id] = ReferenceEntry(id: id, name: name, kind: kind, set: set, cost: row["cost"] as? Int ?? 0,
                         description: detail, imageURL: row["imageUrl"] as? String ?? "", components: components,
-                        itemTags: (row["category"] as? String).map { [$0] }, balance: stats, traitNames: traits)
+                        itemTags: (row["category"] as? String).map { [$0] }, balance: stats, traitNames: traits,
+                        splashURL: row["splashImageUrl"] as? String, unlock: page.resolve(row["unlock"]) as? [String])
                 }
             }
             guard entries.values.contains(where: { $0.kind == "champion" }),
                   entries.values.contains(where: { $0.kind == "item" }) else { return nil }
-            return ReferenceData(version: branch + (officialPatch == nil ? "" : ".tft-" + patch) + ".opgg", source: OPGGMetaSnapshot.source.absoluteString,
+            return ReferenceData(version: branch + (includePatch ? ".tft-" + patch : "") + ".opgg", source: OPGGMetaSnapshot.source.absoluteString,
                                  retrievedAt: timestamp, entries: entries.values.sorted { $0.id < $1.id })
         }
 

@@ -267,7 +267,7 @@ final class HexaTFTUITests: XCTestCase {
         app.launchEnvironment["HEXA_META_OFFLINE_TEST"] = "1"
         app.launchEnvironment["HEXA_LAUNCH_PUBLICATION"] = "1"
         app.launch()
-        XCTAssertTrue(app.staticTexts["PATCH 19.1b"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["PATCH 19.1c"].waitForExistence(timeout: 12))
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "meta-opgg-")).firstMatch
         reveal(card, in: app)
         card.tap()

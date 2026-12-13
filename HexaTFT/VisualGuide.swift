@@ -52,7 +52,8 @@ struct VisualCompositionGuide: View {
         case "Final": return [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard]
         case "Niveaux":
             if let progression { return Int(activeLevel).flatMap { progression.levels[$0] }.map { [$0] } ?? [] }
-            return comp.guideBoards(level: activeLevel)
+            let variants = comp.guideBoards(level: activeLevel)
+            return variants.isEmpty ? [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard] : variants
         default:
             if let step = progression?.steps[stage] { return [step.board] }
             if comp.publishedPlan != nil { return [comp.suggestedPublicBoard(reference: reference) ?? comp.finalBoard] }
@@ -69,7 +70,7 @@ struct VisualCompositionGuide: View {
     }
     private var progressionKey: String {
         let units = comp.units.map { $0.name + ":" + ($0.items ?? []).joined(separator: ",") }.joined(separator: "|")
-        return [comp.id, comp.display_patch ?? "", comp.strategy?.type ?? "", reference?.version ?? "",
+        return [comp.id, comp.display_patch ?? "", comp.strategy?.type ?? "", reference?.version ?? "", reference?.retrievedAt ?? "",
                 comp.publishedPlan?.primaryUnit ?? "", comp.publishedPlan?.frontline ?? "",
                 String(comp.publishedPlan?.targetLevel ?? 0), units].joined(separator: "/")
     }
@@ -97,7 +98,10 @@ struct VisualCompositionGuide: View {
                 Text("Étapes et placements proposés par Hexa · équipe finale OP.GG").font(.caption).foregroundStyle(.secondary)
             }
             if mode == "Stades" { VisualTimeline(stage: $stage) }
-            if mode == "Niveaux" { levelPicker }
+            if mode == "Niveaux" {
+                if levels.isEmpty { Text("Niveaux indisponibles · équipe finale").font(.caption).foregroundStyle(hexaGold) }
+                else { levelPicker }
+            }
             if let board {
                 Panel {
                     HStack {
@@ -194,7 +198,8 @@ struct VisualCompositionGuide: View {
                     if !isTraitDraft { GuidePlaybook(comp: comp, stage: stage, board: board) }
                 }
             } else {
-                ContentUnavailableView("Aucun parcours compatible", systemImage: "hexagon", description: Text("Le plateau final reste disponible. Les étapes Hexa nécessitent un guide compatible avec cette version du set."))
+                UnitStrip(units: comp.units)
+                Text("Équipe finale · variante indisponible").font(.caption).foregroundStyle(.secondary)
             }
         }
         .onChange(of: stage) { _, _ in option = 0 }

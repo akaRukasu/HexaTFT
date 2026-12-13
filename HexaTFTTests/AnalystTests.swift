@@ -43,6 +43,50 @@ final class AnalystTests: XCTestCase {
         XCTAssertFalse(OPGGMetaSnapshot.matchesOfficial("19.10b", "19.1"))
     }
 
+    @MainActor func testInstalledCacheFollowsLivePublicationAcrossClientBuildsAndDelayedNotes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var build = "16.23.1"
+        var page = try rolloverPage(patch: "19.1b", set: 19)
+        let services = MetaStore.RefreshServices(latestOfficialPatch: { "19.1" }, liveEUW: { build },
+            reference: { _ in throw DataIssue.invalid("Indisponible") }, publicMeta: { _ in page })
+        let previous = MetaStore(directory: dir, refreshServices: services)
+        await previous.refresh(reference: nil)
+        XCTAssertEqual(previous.currentPublicMeta?.pack.patch, "19.1b")
+        let updated = MetaStore(directory: dir, refreshServices: services)
+        build = "16.24.1"
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "launch-meta", withExtension: "json"))
+        let seed = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: url))
+        page = try XCTUnwrap(OPGGMetaSnapshot.Page(try XCTUnwrap(seed["page"])))
+        await updated.autoRefresh(returningToApp: true)
+        XCTAssertEqual(updated.currentPublicMeta?.pack.patch, "19.1c")
+        XCTAssertEqual(updated.currentPublicMeta?.pack.data.count, 45)
+        XCTAssertEqual(updated.currentPublicMeta?.build, "16.24")
+        page = try rolloverPage(patch: "19.2", set: 19)
+        await updated.refresh(reference: nil)
+        XCTAssertEqual(updated.detectedPatch, "19.2")
+        page = try rolloverPage(patch: "19.1c", set: 19)
+        await updated.refresh(reference: nil)
+        XCTAssertEqual(MetaStore(directory: dir).currentPublicMeta?.pack.patch, "19.2")
+    }
+
+    @MainActor func testNativeLiveOPGGPageContainsUsableGuides() async throws {
+        let result = await OPGGMetaSnapshot.fetch(audience: .global)
+        let page = try XCTUnwrap(result)
+        if page.isAnalyzing { throw XCTSkip("OP.GG prépare le prochain patch") }
+        let euw = try await DragonFeed.liveEUW()
+        let branch = euw.split(separator: ".").prefix(2).joined(separator: ".")
+        let patch = try XCTUnwrap(page.publishedPatch)
+        let reference = try XCTUnwrap(page.validatedRoster(branch: branch, patch: patch))
+        let feed = try XCTUnwrap(page.snapshot(reference: reference, branch: branch, patch: patch))
+        XCTAssertFalse(feed.pack.data.isEmpty)
+        for comp in feed.pack.data {
+            let route = try XCTUnwrap(OPGGProgression(comp: comp, reference: reference))
+            XCTAssertEqual(route.steps.count, Stage.allCases.count)
+        }
+        print("HEXA OP.GG · EUW \(euw) · \(patch) · \(feed.pack.data.count) compositions · \(feed.publishedAt)")
+    }
+
     func testReleasePublicationOpensWithRealCompleteCompositions() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "launch-meta", withExtension: "json"))
         let seed = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: url))
@@ -50,12 +94,15 @@ final class AnalystTests: XCTestCase {
         let patch = try XCTUnwrap(seed["patch"]), build = try XCTUnwrap(seed["build"])
         let ref = try XCTUnwrap(page.reference(branch: build, patch: patch, officialPatch: patch))
         let feed = try XCTUnwrap(page.snapshot(reference: ref, branch: build, patch: patch))
-        XCTAssertEqual(feed.pack.data.count, 41, "One source board repeats a champion and is excluded")
+        XCTAssertEqual(feed.pack.data.count, 45, "One source board repeats a champion and is excluded")
         for comp in feed.pack.data {
             let route = try XCTUnwrap(OPGGProgression(comp: comp, reference: ref), comp.comp_id)
             for stage in Stage.allCases {
                 let step = try XCTUnwrap(route.steps[stage], comp.comp_id + " · " + stage.rawValue)
                 XCTAssertFalse(step.board.units.isEmpty)
+                XCTAssertEqual(Set(step.board.positions.map(\.unit_api_name)), step.board.keys)
+                XCTAssertEqual(Set(step.board.positions.map(\.board_position)).count, step.board.units.count)
+                XCTAssertTrue(step.board.positions.allSatisfy { (0..<28).contains($0.board_position) })
                 XCTAssertTrue(step.board.units.allSatisfy { ref.champion(key: $0.name)?.set == "19" })
             }
             XCTAssertEqual(route.steps[.end]?.board.keys, Set(comp.units.map(\.name)))

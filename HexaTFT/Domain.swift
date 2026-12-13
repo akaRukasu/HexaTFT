@@ -80,6 +80,8 @@ struct ReferenceEntry: Codable, Identifiable {
     var balance: [String: Double]? = nil
     var traitNames: [String]? = nil
     var traitThresholds: [Int]? = nil
+    var splashURL: String? = nil
+    var unlock: [String]? = nil
     var initials: String { String(name.prefix(2)).uppercased() }
 }
 
