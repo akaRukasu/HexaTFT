@@ -108,35 +108,54 @@ struct CompanionView: View {
     @State private var active = false
     @State private var frozen: MetaComp?
     @State private var frozenReference: ReferenceData?
-    private var composition: MetaComp? { frozen ?? (meta.comps + meta.editorialComps).first { $0.id == store.state.pinnedID } }
+    private var composition: MetaComp? {
+        if let frozen { return frozen }
+        if let id = store.state.pinnedID, id.hasPrefix("duo:") {
+            return meta.doubleUp?.comps.first { $0.id == id }
+        }
+        return (meta.comps + meta.editorialComps).first { $0.id == store.state.pinnedID }
+    }
     private func updateIdleTimer() { UIApplication.shared.isIdleTimerDisabled = active && stayAwake && scenePhase == .active }
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if composition == nil { PatchPicker() }
                 if let composition {
-                    let ref = frozenReference ?? meta.reference
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(composition.title(ref)).font(.title2.bold())
-                        HStack {
-                            Label(frozen == nil ? "Guide actualisable" : "Guide figé pour cette session",
-                                  systemImage: frozen == nil ? "arrow.triangle.2.circlepath" : "lock.fill")
-                                .font(.caption.bold()).foregroundStyle(.mint)
-                            Spacer()
-                            Button(frozen == nil ? "Figer" : "Actualiser le guide") {
-                                if frozen == nil { frozen = composition; frozenReference = meta.reference }
-                                else { frozen = nil; frozenReference = nil }
-                            }.buttonStyle(.bordered).accessibilityIdentifier("session-freeze-guide")
+                    let ref = frozenReference ?? (composition.isDuo ? meta.doubleUp?.reference : meta.reference)
+                    HStack(spacing: 10) {
+                        if let key = composition.publishedPlan?.primaryUnit ?? composition.carry_units?.first,
+                           let entry = ref?.champion(key: key) {
+                            EntryIcon(entry: entry, size: 50).clipShape(Hexagon())
                         }
-                    }.padding(14).frame(maxWidth: .infinity, minHeight: 105, alignment: .bottomLeading)
-                        .background(LineupArtwork(comp: composition, reference: ref)).clipShape(RoundedRectangle(cornerRadius: 18))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(composition.isDuo ? "DOUBLE UP  /  TOPMETA" : "MON PLATEAU")
+                                .font(.caption2.bold()).tracking(1.5).foregroundStyle(composition.isDuo ? duoTint : .mint)
+                            Text(composition.title(ref)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                            if frozen != nil { Text("Guide figé pour cette session").font(.caption).foregroundStyle(hexaGold) }
+                        }
+                        Spacer(minLength: 0)
+                        Button {
+                            if frozen == nil { frozen = composition; frozenReference = ref }
+                            else { frozen = nil; frozenReference = nil }
+                        } label: {
+                            Image(systemName: frozen == nil ? "lock.open" : "lock.fill").frame(width: 44, height: 44)
+                                .background(hexaGold.opacity(0.10), in: Circle())
+                        }.accessibilityLabel(frozen == nil ? "Figer le guide" : "Actualiser le guide")
+                            .accessibilityIdentifier("session-freeze-guide")
+                    }
                     VisualCompositionGuide(comp: composition, stage: Binding(get: { store.state.stage }, set: { store.setStage($0) }), playing: true)
                         .environment(\.guideReference, ref)
                         .id(composition.id)
                     SessionPracticeCard()
                     EquipmentRoster(comp: composition)
                         .environment(\.guideReference, ref)
-                    NavigationLink(composition.stats == nil ? "Guide complet" : "Guide complet et statistiques") { MetaDetail(comp: composition) }.buttonStyle(.bordered)
+                    if composition.isDuo {
+                        if let feed = meta.doubleUp, let current = feed.comps.first(where: { $0.id == composition.id }) {
+                            NavigationLink("Comparer avec mon binôme") { DuoDetail(comp: current, feed: feed) }.buttonStyle(.bordered)
+                        }
+                    } else {
+                        NavigationLink(composition.stats == nil ? "Guide complet" : "Guide complet et statistiques") { MetaDetail(comp: composition) }.buttonStyle(.bordered)
+                    }
                     Toggle("Garder l’écran allumé ici", isOn: $stayAwake)
                     PatchPicker()
                 } else if let pinned = store.state.pinnedID,
@@ -187,7 +206,8 @@ struct CompanionView: View {
                     }
                 }
             }.padding()
-        }.background(hexaNavy).navigationTitle("À côté du PC").navigationBarTitleDisplayMode(.inline)
+        }.background(hexaNavy).navigationTitle("Partie").navigationBarTitleDisplayMode(.inline)
+        .toolbar(composition == nil ? .visible : .hidden, for: .navigationBar)
         .onAppear { active = true; updateIdleTimer() }
         .onDisappear { active = false; updateIdleTimer() }
         .onChange(of: stayAwake) { _, _ in updateIdleTimer() }

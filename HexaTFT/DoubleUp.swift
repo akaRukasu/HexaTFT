@@ -145,3 +145,144 @@ private struct DuoRoster {
     }
 }
 
+
+let duoTint = Color(red: 0.79, green: 0.68, blue: 1)
+
+struct DuoShelf: View {
+    @EnvironmentObject private var meta: MetaStore
+    @State private var sort: MetaSort = .top4
+    let query: String
+
+    private func ranked(_ feed: DuoFeed) -> [MetaComp] {
+        let filtered = feed.comps.filter { comp in
+            query.isEmpty || comp.title(feed.reference).localizedStandardContains(query) ||
+            comp.style.localizedStandardContains(query) ||
+            comp.units.contains { feed.reference.champion(key: $0.name)?.name.localizedStandardContains(query) == true }
+        }
+        return sort.guides(filtered) { comp in
+            guard let stats = comp.stats else { return -.infinity }
+            return sort.score(average: stats.avg_placement, top4: stats.top_4_percent, top1: stats.top_1_percent)
+        }
+    }
+
+    var body: some View {
+        if let feed = meta.doubleUp {
+            let rows = ranked(feed)
+            if let error = meta.duoError {
+                Label(error, systemImage: "wifi.exclamationmark").font(.caption).foregroundStyle(.orange)
+            }
+            if let patch = meta.detectedPatch, patch != feed.patch {
+                Label("Classé \(patch) · le relevé Double Up porte sur le patch \(feed.patch).", systemImage: "clock")
+                    .font(.caption).foregroundStyle(.orange)
+            } else if Date.now.timeIntervalSince(feed.date) > 86400 {
+                Label("Relevé Double Up de plus de 24 h", systemImage: "clock").font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(rows.count) compositions").font(.headline)
+                    Text("Double Up · toutes régions").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Menu {
+                    Picker("Trier", selection: $sort) {
+                        Text("Top 4").tag(MetaSort.top4)
+                        Text("Victoire").tag(MetaSort.top1)
+                        Text("Moyenne").tag(MetaSort.average)
+                    }
+                } label: { Label(sort == .top1 ? "Victoire" : sort.rawValue, systemImage: "arrow.up.arrow.down").font(.subheadline.bold()) }
+                    .tint(duoTint)
+            }
+            if rows.isEmpty { ContentUnavailableView.search(text: query) }
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, comp in
+                NavigationLink { DuoDetail(comp: comp, feed: feed) } label: {
+                    RankedLineup(comp: comp, reference: feed.reference, rank: index + 1)
+                }.buttonStyle(.plain).accessibilityIdentifier("duo-lineup-" + comp.comp_id)
+                if index == 0 {
+                    Label("Ouvre une compo pour comparer vos deux équipes et repérer les champions en commun.", systemImage: "person.2.fill")
+                        .font(.subheadline).foregroundStyle(duoTint)
+                    Text("Statistiques individuelles sur 8 joueurs · vérification automatique toutes les 5 min dans l’app.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } else if meta.duoLoading { ProgressView("Récupération des équipes Double Up…") }
+        else {
+            ContentUnavailableView("Double Up indisponible", systemImage: "person.2",
+                                   description: Text("TopMETA n’a pas fourni de relevé exploitable."))
+            Button("Réessayer") { Task { await meta.refreshDuo(force: true) } }
+        }
+    }
+}
+
+struct DuoDetail: View {
+    @EnvironmentObject private var store: Store
+    let comp: MetaComp
+    let feed: DuoFeed
+    @State private var stage = Stage.opening
+    @State private var partner: MetaComp?
+    @State private var comparing = false
+    @State private var search = ""
+
+    private func shared(_ other: MetaComp) -> [String] {
+        let keys = Set(other.units.map(\.name))
+        return comp.units.map(\.name).filter { keys.contains($0) }
+    }
+    private var candidates: [MetaComp] {
+        feed.comps.filter { other in
+            other.id != comp.id && (search.isEmpty || other.title(feed.reference).localizedStandardContains(search) ||
+                other.units.contains { feed.reference.champion(key: $0.name)?.name.localizedStandardContains(search) == true })
+        }.sorted { (shared($0).count, $0.id) < (shared($1).count, $1.id) }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                Text("TOPMETA   /   \(feed.patch)   /   \(comp.style.uppercased())").font(.caption.bold()).tracking(1).foregroundStyle(duoTint)
+                Text(comp.title(feed.reference)).font(.title.bold())
+                if let stats = comp.stats { LineupMetrics(stats: stats, duo: true) }
+                HStack {
+                    Button { store.pinMeta(comp, reference: feed.reference) } label: {
+                        Label(store.state.pinnedID == comp.id ? "Épinglée" : "Suivre dans Partie", systemImage: "pin.fill")
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                    }.buttonStyle(.borderedProminent).tint(duoTint).foregroundStyle(hexaNavy).accessibilityIdentifier("duo-pin")
+                    Button { comparing = true } label: {
+                        Label("Binôme", systemImage: "person.2.fill").frame(minHeight: 34)
+                    }.buttonStyle(.bordered).tint(duoTint).accessibilityIdentifier("duo-compare")
+                }.font(.subheadline.bold())
+                if let partner {
+                    let overlap = shared(partner)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Binôme · " + partner.title(feed.reference)).font(.headline)
+                        MetaRoster(keys: partner.units.map(\.name), reference: feed.reference)
+                        if overlap.isEmpty {
+                            Label("Aucun champion en commun", systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
+                        } else {
+                            let names = overlap.compactMap { feed.reference.champion(key: $0)?.name }
+                            Label("En commun · " + names.joined(separator: ", "), systemImage: "arrow.left.arrow.right").foregroundStyle(hexaGold)
+                            Text("Décidez qui garde les copies avant de viser trois étoiles.").font(.caption)
+                        }
+                    }.font(.subheadline).padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(duoTint.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+                        .accessibilityElement(children: .combine).accessibilityIdentifier("duo-comparison")
+                }
+                VisualCompositionGuide(comp: comp, stage: $stage)
+                EquipmentRoster(comp: comp)
+                Link("Consulter le relevé Double Up sur TopMETA", destination: DuoFeed.source)
+            }.padding()
+        }.background(hexaNavy).navigationTitle("Double Up").navigationBarTitleDisplayMode(.inline)
+        .environment(\.guideReference, feed.reference)
+        .sheet(isPresented: $comparing) {
+            NavigationStack {
+                List(candidates) { other in
+                    Button { partner = other; comparing = false; search = "" } label: {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(other.title(feed.reference)).font(.headline).foregroundStyle(.white)
+                            MetaRoster(keys: other.units.map(\.name), reference: feed.reference)
+                            Text("\(shared(other).count) en commun · " + other.style).font(.caption).foregroundStyle(duoTint)
+                        }
+                    }.accessibilityIdentifier("partner-" + other.comp_id)
+                }.navigationTitle("Compo du binôme").navigationBarTitleDisplayMode(.inline)
+                    .searchable(text: $search, prompt: "Champion ou composition")
+                    .toolbar { Button("Fermer") { comparing = false } }
+            }
+        }
+    }
+}

@@ -62,6 +62,24 @@ final class AnalystTests: XCTestCase {
         XCTAssertEqual(updated.currentPublicMeta?.pack.patch, "19.2")
         XCTAssertEqual(updated.currentPublicMeta?.pack.data.count, 43)
         XCTAssertEqual(updated.currentPublicMeta?.build, "16.24")
+        let ref = try XCTUnwrap(updated.live?.reference)
+        let comps = try XCTUnwrap(updated.currentPublicMeta?.pack.data)
+        var withItems = 0
+        var withReplacements = 0
+        for comp in comps {
+            let route = try XCTUnwrap(OPGGProgression(comp: comp, reference: ref))
+            XCTAssertEqual(route.steps.count, Stage.allCases.count)
+            let key = try XCTUnwrap(comp.publishedPlan?.primaryUnit ?? comp.units.first?.name)
+            let choices = GuideAlternatives(comp: comp, key: key, board: comp.finalBoard, reference: ref, peers: comps)
+            if !choices.items.isEmpty { withItems += 1 }
+            if !choices.champions.isEmpty { withReplacements += 1 }
+            let equipped = Set((comp.units.first { $0.name == key }?.items ?? []).map { "item:" + $0 })
+            XCTAssertTrue(choices.items.allSatisfy { !equipped.contains($0.id) })
+            XCTAssertTrue(choices.champions.allSatisfy { !comp.finalBoard.keys.contains(String($0.id.dropFirst(9))) })
+        }
+        XCTAssertGreaterThan(withItems, 0)
+        XCTAssertGreaterThan(withReplacements, 0)
+        print("HEXA OP.GG · alternatives sur \(withItems) porteurs et \(withReplacements) remplaçants possibles pour \(comps.count) compositions")
         page = try rolloverPage(patch: "19.3", set: 19)
         await updated.refresh(reference: nil)
         XCTAssertEqual(updated.detectedPatch, "19.3")
@@ -89,6 +107,15 @@ final class AnalystTests: XCTestCase {
             XCTAssertEqual(route.steps.count, Stage.allCases.count)
         }
         print("HEXA OP.GG · EUW \(euw) · \(patch) · \(feed.pack.data.count) compositions · \(feed.publishedAt)")
+    }
+
+    func testNativeLiveDoubleUpHasDedicatedBoards() async throws {
+        let feed: DuoFeed
+        do { feed = try await DuoFeed.fetch() }
+        catch is URLError { throw XCTSkip("TopMETA inaccessible depuis le simulateur") }
+        XCTAssertFalse(feed.comps.isEmpty)
+        XCTAssertTrue(feed.comps.allSatisfy { $0.isDuo && $0.display_patch == feed.patch })
+        print("HEXA Double Up · \(feed.patch) · \(feed.comps.count) compositions · \(feed.date)")
     }
 
     func testDuoFeedUsesOnlyDoubleUpBoardsAndRejectsOtherQueues() throws {

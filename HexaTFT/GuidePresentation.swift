@@ -140,3 +140,100 @@ private enum Set18ItemEffects {
         "item:DA_WarmogsArmor": "Augmente les PV du porteur. Combine-la avec une source de résistances sur le tank principal."
     ]
 }
+
+// The published lineup remains unchanged. Alternatives are scoped to this
+// catalogue, and only the same champion can supply another observed loadout.
+struct GuideAlternatives {
+    struct Choice: Identifiable {
+        let entry: ReferenceEntry
+        let detail: String
+        let score: Int
+        var id: String { entry.id }
+    }
+    let champions: [Choice]
+    let items: [Choice]
+
+    init(comp: MetaComp, key: String, board: GuideBoard, reference: ReferenceData, peers: [MetaComp]) {
+        let original = reference.champion(key: key)
+        let plan = comp.loadout(for: key, on: board)
+        let otherBoards = peers.filter { $0.id != comp.id && $0.isDuo == comp.isDuo && $0.display_patch == comp.display_patch }
+        let excluded = board.keys.union(comp.units.map(\.name))
+        let traits = Set(original?.traitNames ?? [])
+        let flex = Set(comp.publishedPlan?.flexUnits ?? [])
+        var overlaps: [String: Int] = [:]
+        var observed: [String: Int] = [:]
+        for other in otherBoards {
+            let otherKeys = Set(other.units.map(\.name))
+            let overlap = otherKeys.intersection(comp.units.map(\.name)).count
+            if !otherKeys.contains(key) && overlap >= max(3, comp.units.count / 2) {
+                for candidate in otherKeys.subtracting(excluded) {
+                    overlaps[candidate] = max(overlap, overlaps[candidate] ?? 0)
+                }
+            }
+            if let unit = other.units.first(where: { $0.name == plan.target }) {
+                for item in Set(unit.items ?? []) { observed[item, default: 0] += 1 }
+            }
+        }
+        var substitutes: [Choice] = []
+        if let original {
+            for entry in reference.entries where entry.kind == "champion" && entry.set == original.set {
+                let id = String(entry.id.dropFirst(9))
+                guard !excluded.contains(id), entry.cost > 0, entry.cost <= 5,
+                      entry.unlock?.isEmpty != false, entry.name != original.name else { continue }
+                let near = abs(entry.cost - original.cost)
+                let shared = traits.intersection(entry.traitNames ?? []).sorted()
+                let distance = original.balance?["range"].map { $0 <= 2 }
+                let sameLine = distance != nil && distance == entry.balance?["range"].map { $0 <= 2 }
+                let overlap = overlaps[id] ?? 0
+                let listed = flex.contains(id)
+                guard listed || (sameLine && near <= 1 && (!shared.isEmpty || overlap > 0)) else { continue }
+                var reason: [String] = []
+                if listed { reason.append("Option flexible OP.GG") }
+                if !shared.isEmpty { reason.append(shared.joined(separator: " + ")) }
+                if overlap > 0 { reason.append("\(overlap) alliés communs") }
+                if sameLine { reason.append(distance == true ? "Avant" : "Arrière") }
+                let score = (listed ? 100 : 0) + shared.count * 8 + overlap * 2 - near
+                substitutes.append(Choice(entry: entry, detail: reason.joined(separator: " · "), score: score))
+            }
+        }
+        champions = Array(substitutes.sorted(by: Self.preferred).prefix(3))
+
+        let equipped = reference.entries.filter { $0.kind == "item" && plan.items.contains(String($0.id.dropFirst(5))) }
+        var options: [Choice] = []
+        for entry in reference.entries where entry.kind == "item" && entry.set == original?.set {
+            let id = String(entry.id.dropFirst(5))
+            guard !plan.items.contains(id), let group = Self.family(entry) else { continue }
+            let count = observed[id, default: 0]
+            let similar = equipped.first { Self.family($0) == group }
+            guard count > 0 || similar != nil else { continue }
+            var detail = similar.map { "À la place de " + $0.name } ?? group
+            if count > 0 {
+                let target = reference.champion(key: plan.target)?.name ?? plan.target
+                detail += " · sur \(target) dans \(count) autre" + (count > 1 ? "s compos" : " compo")
+            } else { detail += " · " + group }
+            options.append(Choice(entry: entry, detail: detail, score: (similar == nil ? 0 : 10) + count))
+        }
+        items = Array(options.sorted(by: Self.preferred).prefix(4))
+    }
+
+    private static func preferred(_ a: Choice, _ b: Choice) -> Bool {
+        a.score == b.score ? a.id < b.id : a.score > b.score
+    }
+
+    private static func family(_ entry: ReferenceEntry) -> String? {
+        let id = String(entry.id.dropFirst(5))
+        let name = id.hasPrefix("DA_") ? String(id.dropFirst(3)) : entry.name
+        switch name.lowercased().filter({ $0.isLetter }) {
+        case "gargoylestoneplate", "warmogsarmor", "spiritvisage", "steadfastheart", "protectorsvow", "crownguard": return "Résistance"
+        case "bluebuff", "spearofshojin", "adaptivehelm": return "Mana"
+        case "archangelsstaff", "rabadonsdeathcap", "jeweledgauntlet": return "Puissance"
+        case "infinityedge", "deathblade", "giantslayer", "strikersflail": return "Dégâts"
+        case "nashorstooth", "guinsoosrageblade", "krakensfury": return "Attaques répétées"
+        case "handofjustice", "bloodthirster", "hextechgunblade": return "Soins"
+        case "steraksgage", "titansresolve", "edgeofnight": return "Survie au contact"
+        case "redbuff", "morellonomicon": return "Anti-soins"
+        case "lastwhisper", "evenshroud", "voidstaff", "ionicspark", "sunfirecape", "quicksilver": return name
+        default: return nil
+        }
+    }
+}

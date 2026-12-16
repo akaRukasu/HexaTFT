@@ -73,6 +73,7 @@ struct PublishedMetaPlan: Codable {
     let primaryUnit: String?
     let frontline: String?
     let smallSample: Bool
+    var flexUnits: [String]? = nil
 }
 struct MetaComp: Codable, Identifiable {
     let comp_id: String

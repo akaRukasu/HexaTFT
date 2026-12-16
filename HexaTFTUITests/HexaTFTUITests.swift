@@ -262,6 +262,36 @@ final class HexaTFTUITests: XCTestCase {
         XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Recharger la page"].exists)
     }
+    @MainActor func testDoubleUpCanCompareAndPlayDedicatedBoards() {
+        let app = XCUIApplication()
+        app.launchEnvironment["HEXA_META_OFFLINE_TEST"] = "1"
+        app.launchEnvironment["HEXA_LAUNCH_PUBLICATION"] = "1"
+        app.launch()
+        let duo = app.buttons["meta-double-up"]
+        XCTAssertTrue(duo.waitForExistence(timeout: 12))
+        duo.tap()
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "duo-lineup-")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["meta-kit"].exists)
+        snapshot("52-duo")
+        card.tap()
+        XCTAssertTrue(app.buttons["duo-compare"].waitForExistence(timeout: 8))
+        app.buttons["duo-compare"].tap()
+        let partner = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "partner-")).firstMatch
+        XCTAssertTrue(partner.waitForExistence(timeout: 8))
+        partner.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["duo-comparison"].waitForExistence(timeout: 8))
+        snapshot("53-duo-comparaison")
+        app.buttons["duo-pin"].tap()
+        app.tabBars.buttons["Partie"].tap()
+        XCTAssertTrue(app.staticTexts["guide-stage-level"].waitForExistence(timeout: 10))
+        app.buttons["guide-stage-3-2"].tap()
+        XCTAssertTrue(app.staticTexts["guide-stage-level"].label.contains("3-2"))
+        XCTAssertTrue(app.buttons["next-board"].exists)
+        snapshot("54-tactique-duo")
+        app.segmentedControls["guide-mode"].buttons["Final"].tap()
+        XCTAssertGreaterThan(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "board-unit-")).count, 3)
+    }
     @MainActor func testSet19CompanionStartsWithPublishedPlansAndShowsCarryEquipment() {
         let app = XCUIApplication()
         app.launchEnvironment["HEXA_META_OFFLINE_TEST"] = "1"

@@ -215,6 +215,12 @@ struct OPGGMetaSnapshot: Codable {
                 return MetaUnit(name: key, items: items, star_level: unit["observedStar"] as? Double)
             }
             guard units.count == roster.count, Set(units.map(\.name)).count == units.count else { return nil }
+            let flex = (page.resolve(row["flexUnits"]) as? [Any] ?? []).compactMap { value -> String? in
+                guard let unit = page.object(value),
+                      let key = unit["key"] as? String ?? indexed(unit["champion"], in: "champions")?["key"] as? String,
+                      champions.contains(key), !units.contains(where: { $0.name == key }) else { return nil }
+                return key
+            }
             let carries = resolved.filter { $0["role"] as? String == "carry" }.compactMap { $0["key"] as? String }
             let front = resolved.first { $0["role"] as? String == "tank" }?["key"] as? String
             let requirements = (page.resolve(row["requirementBadges"]) as? [Any] ?? []).compactMap { page.object($0)?["name"] as? String }
@@ -232,7 +238,7 @@ struct OPGGMetaSnapshot: Codable {
                             publishedPlan: PublishedMetaPlan(name: name, difficulty: row["difficulty"] as? Int,
                                                             targetLevel: level, requirements: requirements,
                                                             primaryUnit: carries.first, frontline: front,
-                                                            smallSample: stats["smallSample"] as? Bool == true))
+                                                            smallSample: stats["smallSample"] as? Bool == true, flexUnits: flex))
         }
     }
 }

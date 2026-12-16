@@ -86,9 +86,9 @@ struct VisualCompositionGuide: View {
         return targets
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: playing ? 9 : 14) {
             HStack {
-                Label("Guide visuel", systemImage: "point.3.connected.trianglepath.dotted").font(.title2.bold())
+                Label("Guide visuel", systemImage: "hexagon.fill").font(playing ? .subheadline.bold() : .title2.bold())
                 Spacer()
                 Text(comp.style).font(.caption.bold()).foregroundStyle(hexaGold)
             }
@@ -106,7 +106,7 @@ struct VisualCompositionGuide: View {
                 else { levelPicker }
             }
             if let board {
-                Panel {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(mode == "Final" || board.isFinal ? "Plateau cible" :
@@ -136,6 +136,28 @@ struct VisualCompositionGuide: View {
                         UnitStrip(units: board.units)
                     } else {
                         TacticalBoard(comp: comp, board: board, newUnits: board.keys.subtracting(previous?.keys ?? board.keys)) { selected = SelectedGuideUnit(id: $0) }
+                    }
+                    if playing && mode == "Stades" {
+                        let next = Stage.allCases.drop(while: { $0 != stage }).dropFirst().first
+                        if let next, let target = progression?.steps[next] {
+                            let additions = target.board.units.filter { !board.keys.contains($0.name) }
+                            Button { stage = next } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("À préparer · \(next.rawValue)").font(.subheadline.bold())
+                                        Text("Niveau \(target.level)").font(.caption)
+                                    }
+                                    Spacer()
+                                    ForEach(Array(additions.prefix(4))) { unit in
+                                        if let entry = reference?.champion(key: unit.name) {
+                                            EntryIcon(entry: entry, size: 30).accessibilityHidden(false).accessibilityLabel(entry.name)
+                                        }
+                                    }
+                                    Image(systemName: "chevron.right")
+                                }.padding(10).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
+                            }.buttonStyle(.plain).foregroundStyle(comp.isDuo ? duoTint : .mint)
+                                .accessibilityIdentifier("next-board")
+                        }
                     }
                     if playing {
                         SessionChecklist(board: board, comp: comp, collected: $collected)
@@ -174,6 +196,10 @@ struct VisualCompositionGuide: View {
                     Text(board.sourceLabel).font(.caption2).foregroundStyle(.secondary)
                     if let sample = board.sample { Text("\(sample.formatted()) plateaux / parties dans cet exemple").font(.caption2).foregroundStyle(.secondary) }
                 }
+                .padding(12)
+                .background(RadialGradient(colors: [(comp.isDuo ? duoTint : Color.mint).opacity(0.15), .white.opacity(0.025)],
+                                           center: .top, startRadius: 0, endRadius: 385), in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder((comp.isDuo ? duoTint : Color.mint).opacity(0.26)))
                 if let previous, mode == "Stades", previous.keys != board.keys {
                     BoardComparison(previous: previous, current: board)
                 }
@@ -286,7 +312,7 @@ struct TacticalBoard: View {
                 .frame(width: width * 7.5 + 18, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }.frame(height: 305)
-            HStack { Text("PREMIÈRE LIGNE ↑"); Spacer(); Text("ARRIÈRE ↓") }.font(.system(size: 8)).foregroundStyle(.secondary)
+
         }
     }
 }
@@ -315,7 +341,7 @@ struct TacticalCell: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("board-unit-" + key)
                     .accessibilityLabel("\(entry.name), \(comp == nil ? "voir le champion" : "voir les objets")")
             } else {
-                Hexagon().fill(.white.opacity(0.035)).overlay(Hexagon().stroke(.white.opacity(0.1))).frame(width: width, height: width * 0.99)
+                Hexagon().fill(.black.opacity(0.22)).overlay(Hexagon().stroke(.white.opacity(0.16))).frame(width: width, height: width * 0.99)
                 Color.clear.frame(width: width, height: 25)
             }
         }.frame(width: width, height: 74, alignment: .top)
@@ -360,7 +386,7 @@ struct EquipmentRoster: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Équiper chaque champion", systemImage: "shield.lefthalf.filled").font(.title2.bold())
-            Text("Les trios du plateau final. Touche un porteur pour voir les effets, les recettes et les alternatives.").font(.subheadline).foregroundStyle(.secondary)
+            Text("Touche un portrait pour voir ses remplaçants, ses objets de secours et ses recettes.").font(.subheadline).foregroundStyle(.secondary)
             ForEach(units) { unit in
                 Button { selected = SelectedGuideUnit(id: unit.name) } label: {
                     Panel {
@@ -375,6 +401,22 @@ struct EquipmentRoster: View {
                         ItemIcons(keys: unit.items ?? [], size: 38)
                     }
                 }.buttonStyle(.plain).accessibilityIdentifier("equipment-unit-" + unit.name)
+            }
+            let others = comp.units.filter { ($0.items ?? []).isEmpty }
+            if !others.isEmpty {
+                Text("Autres champions à remplacer").font(.subheadline.bold())
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 68))]) {
+                    ForEach(others) { unit in
+                        if let entry = reference?.champion(key: unit.name) {
+                            Button { selected = SelectedGuideUnit(id: unit.name) } label: {
+                                VStack {
+                                    EntryIcon(entry: entry, size: 44)
+                                    Text(entry.name).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                            }.accessibilityIdentifier("equipment-unit-" + unit.name)
+                        }
+                    }
+                }
             }
         }.sheet(item: $selected) { selection in NavigationStack { ChampionEquipmentView(comp: comp, unitKey: selection.id, board: comp.finalBoard) } }
     }
@@ -416,6 +458,7 @@ struct ChampionEquipmentView: View {
                     if plan.target != unitKey { TransferPortraits(from: unitKey, to: plan.target) }
                     Text(comp.authored == nil ? "Ces objets sont un objectif du guide." : "Fabrique-les sur ce porteur puis transfère-les au champion cible.").font(.caption).foregroundStyle(.secondary)
                 } else if plan.hasItems { Badge(text: comp.authored == nil ? "TRIO OBSERVÉ" : "OBJETS CONSEILLÉS", color: hexaGold) }
+                SwapOptions(comp: comp, unitKey: unitKey, board: board)
                 if items.isEmpty {
                     Text("Aucun équipement n’est fourni pour ce porteur à cette étape. Les autres porteurs du plateau final sont détaillés dans la fiche de composition.").font(.subheadline).foregroundStyle(.secondary)
                 } else {
@@ -634,6 +677,68 @@ private struct SessionLoadouts: View {
                         Image(systemName: "chevron.right").font(.caption)
                     }.padding(8).background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+private struct SwapOptions: View {
+    @EnvironmentObject private var meta: MetaStore
+    @GuideReference private var reference: ReferenceData?
+    let comp: MetaComp
+    let unitKey: String
+    let board: GuideBoard
+    @State private var recipe: ReferenceEntry?
+
+    private var peers: [MetaComp] {
+        if comp.isDuo, let feed = meta.doubleUp, feed.reference.retrievedAt == reference?.retrievedAt {
+            return feed.comps
+        }
+        if !comp.isDuo, comp.publishedPlan != nil, let feed = meta.currentPublicMeta,
+           meta.live?.reference?.retrievedAt == reference?.retrievedAt,
+           feed.pack.data.contains(where: { $0.id == comp.id }) { return feed.pack.data }
+        return []
+    }
+    var body: some View {
+        if let reference {
+            let swaps = GuideAlternatives(comp: comp, key: unitKey, board: board, reference: reference, peers: peers)
+            if !swaps.champions.isEmpty || !swaps.items.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Plan B", systemImage: "arrow.triangle.swap").font(.title3.bold()).foregroundStyle(.mint)
+                    if !swaps.champions.isEmpty {
+                        Text("Remplaçants possibles").font(.subheadline.bold())
+                        ForEach(swaps.champions) { choice in
+                            row(choice, price: true)
+                        }
+                    }
+                    if !swaps.items.isEmpty {
+                        Text("Objets de secours").font(.subheadline.bold())
+                        ForEach(swaps.items) { choice in
+                            Button { recipe = choice.entry } label: {
+                                HStack { row(choice, price: false); Spacer(); Image(systemName: "chevron.right") }
+                            }.buttonStyle(.plain).accessibilityIdentifier("swap-item-" + choice.id)
+                        }
+                    }
+                    Text("Suggestions Hexa. Vérifie les paliers de traits et garde les emblèmes indispensables. Les autres compos indiquées utilisent cet objet sur le même champion.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding(14).background(.mint.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
+                    .sheet(item: $recipe) { item in
+                        NavigationStack {
+                            ScrollView { EquipmentRecipeCard(item: item).padding() }
+                                .navigationTitle("Objet de secours").navigationBarTitleDisplayMode(.inline)
+                                .toolbar { Button("Fermer") { recipe = nil } }
+                        }.environment(\.guideReference, reference)
+                    }
+            }
+        }
+    }
+
+    private func row(_ choice: GuideAlternatives.Choice, price: Bool) -> some View {
+        HStack(spacing: 10) {
+            EntryIcon(entry: choice.entry, size: 37)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(choice.entry.name + (price ? " · \(choice.entry.cost) PO" : "")).font(.subheadline.bold())
+                Text(choice.detail).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
