@@ -1,0 +1,147 @@
+import SwiftUI
+
+struct DuoFeed: Codable {
+    static let source = URL(string: "https://topmeta.gg/en/comps/double-up/")!
+    let patch: String
+    let date: Date
+    let reference: ReferenceData
+    let comps: [MetaComp]
+
+    static func fetch() async throws -> DuoFeed {
+        let data = try await DragonFeed.get(source, max: 8_000_000)
+        return try await Task.detached(priority: .utility) {
+            guard let html = String(data: data, encoding: .utf8), let feed = DuoFeed(html: html) else {
+                throw DataIssue.invalid("Relevé Double Up illisible.")
+            }
+            return feed
+        }.value
+    }
+
+    // TopMETA transmits dictionaries as arrays keyed by a schema index.
+    private struct Table {
+        let strings: [String]
+        let schemas: [[String]]
+        let values: [Any]
+
+        init?(_ raw: Any?) {
+            guard let data = raw as? [String: Any], let strings = data["c"] as? [String],
+                  let schemas = data["k"] as? [[String]], let values = data["v"] as? [Any] else { return nil }
+            self.strings = strings
+            self.schemas = schemas
+            self.values = values
+        }
+
+        func expand(_ value: Any, depth: Int = 0) -> Any {
+            if depth > 12 { return NSNull() }
+            if let text = value as? String, text.hasPrefix("~"),
+               let i = Int(text.dropFirst(), radix: 36), strings.indices.contains(i) { return strings[i] }
+            guard let array = value as? [Any] else { return value }
+            if let tag = array.first as? String, tag.hasPrefix("~#"),
+               let index = Int(tag.dropFirst(2), radix: 36), schemas.indices.contains(index) {
+                var fields: [String: Any] = [:]
+                for (field, entry) in zip(schemas[index], array.dropFirst()) {
+                    fields[field] = expand(entry, depth: depth + 1)
+                }
+                return fields
+            }
+            return array.map { expand($0, depth: depth + 1) }
+        }
+
+        var rows: [[String: Any]] { values.compactMap { expand($0) as? [String: Any] } }
+    }
+
+    init?(html: String) {
+        let page = OPGGPublicPage(html)
+        guard let root = page.payload(containing: ["initialComps", "queue", "patch"]),
+              root["queue"] as? Int == 1160, root["scope"] as? String == "ALL",
+              let patch = root["patch"] as? String,
+              patch.range(of: #"^\d{1,2}\.\d{1,2}[a-z]?$"#, options: .regularExpression) != nil,
+              let set = patch.split(separator: ".").first.map(String.init),
+              let table = Table(page.resolve(root["initialComps"])),
+              let items = Table(page.resolve(root["initialItems"])) else { return nil }
+        var names: [Int: String] = [:]
+        for item in items.rows {
+            if let id = item["id"] as? Int { names[id] = item["name"] as? String }
+        }
+        var roster = DuoRoster(set: set, names: names)
+        var accepted: [MetaComp] = []
+        var dates: [Date] = []
+        for row in table.rows {
+            guard row["queue"] as? Int == 1160, let scope = row["patch_scope"] as? [String: Any],
+                  scope["patch"] as? String == patch, scope["pure"] as? Bool == true,
+                  let stamp = row["scope_built_at"] as? String,
+                  let built = OPGGTracker.timestampDate(stamp), built <= Date.now.addingTimeInterval(300),
+                  let comp = roster.parse(row, patch: patch) else { continue }
+            accepted.append(comp)
+            dates.append(built)
+        }
+        guard let date = dates.max(), Set(accepted.map(\.id)).count == accepted.count else { return nil }
+        self.date = date
+        self.patch = patch
+        self.comps = accepted
+        self.reference = ReferenceData(version: patch + ".duo", source: Self.source.absoluteString,
+            retrievedAt: date.ISO8601Format(), entries: roster.entries.values.sorted { $0.id < $1.id })
+    }
+}
+
+private struct DuoRoster {
+    let set: String
+    let names: [Int: String]
+    var entries: [String: ReferenceEntry] = [:]
+
+    mutating func parse(_ row: [String: Any], patch: String) -> MetaComp? {
+        guard let slug = row["slug"] as? String, !slug.isEmpty,
+              let board = row["final_board"] as? [[String: Any]], (1...28).contains(board.count),
+              let count = row["games"] as? Int, count > 0,
+              let mean = row["avg_placement"] as? Double, (1...8).contains(mean),
+              let win = row["win_rate"] as? Double, let top = row["top4_rate"] as? Double,
+              (0...100).contains(top), (0...top).contains(win) else { return nil }
+        var units: [MetaUnit] = []
+        var positions: [MetaPosition] = []
+        var carries: [String] = []
+        var secondary: String?
+        var tank: String?
+        var tankItems = 0
+        for unit in board {
+            guard let champion = unit["champion"] as? [String: Any], let key = champion["slug"] as? String,
+                  let name = champion["name"] as? String, let price = champion["cost"] as? Int,
+                  let image = champion["icon_path"] as? String, image.hasPrefix("https://cdn.topmeta.gg/"),
+                  let cell = unit["hex"] as? Int, (0..<28).contains(cell) else { return nil }
+            let front = cell < 14
+            let unlock = (champion["unlock_condition"] as? String).map { [$0] }
+            entries["champion:" + key] = ReferenceEntry(id: "champion:" + key, name: name, kind: "champion",
+                set: set, cost: price, description: "", imageURL: image, balance: ["range": front ? 1 : 4], unlock: unlock)
+            var equipped: [String] = []
+            for item in unit["items"] as? [[String: Any]] ?? [] {
+                guard let id = item["id"] as? Int, let icon = item["image"] as? String,
+                      icon.hasPrefix("https://cdn.topmeta.gg/"), let label = item["name"] as? String ?? names[id] else { return nil }
+                let itemKey = String(id)
+                entries["item:" + itemKey] = ReferenceEntry(id: "item:" + itemKey, name: label,
+                    kind: "item", set: set, cost: 0, description: "", imageURL: icon)
+                equipped.append(itemKey)
+            }
+            if unit["is_carry"] as? Bool == true { carries.append(key) }
+            else if unit["is_co_carry"] as? Bool == true { secondary = key }
+            else if front && equipped.count > tankItems { tank = key; tankItems = equipped.count }
+            units.append(MetaUnit(name: key, items: equipped, star_level: unit["is_three_star"] as? Bool == true ? 3 : nil))
+            positions.append(MetaPosition(board_position: cell, unit_api_name: key))
+        }
+        guard let primary = carries.first, Set(units.map(\.name)).count == units.count,
+              Set(positions.map(\.board_position)).count == units.count else { return nil }
+        if let secondary { carries.append(secondary) }
+        let title = carries.compactMap { entries["champion:" + $0]?.name }.joined(separator: " · ")
+        let style = row["leveling_tag"] as? String ?? ""
+        let level = style.split(separator: " ").last.flatMap { Int($0) }
+        let type = level.map { (style.hasPrefix("Roll") ? "roll_" : "fast_") + String($0) }
+        let tier = ["S": 1, "A": 2, "B": 3, "C": 4, "D": 5][row["tier"] as? String ?? ""] ?? 0
+        let stats = MetaStats(avg_placement: mean, nb_games: count, pick_rate: row["pick_rate"] as? Double ?? 0,
+                              top_1_percent: win / 100, top_4_percent: top / 100, tier: tier)
+        let plan = PublishedMetaPlan(name: title, difficulty: nil, targetLevel: level, requirements: [],
+                                     primaryUnit: primary, frontline: tank, smallSample: count < 100)
+        return MetaComp(comp_id: slug, slug: slug, stats: stats, units: units, units_positions: positions,
+            carry_units: carries, traits: nil, strategy: MetaStrategy(type: type, level_stage: nil), variations: nil,
+            augments: nil, carry_item_holders: nil, units_stats: nil, carousel_priority: nil, play_conditions: nil,
+            display_patch: patch, rank: nil, region: "global", sourceURL: DuoFeed.source, publishedPlan: plan)
+    }
+}
+

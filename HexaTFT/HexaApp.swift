@@ -19,11 +19,12 @@ import BackgroundTasks
         }
         .backgroundTask(.appRefresh(Self.refreshIdentifier)) {
             Self.scheduleRefresh()
+            async let duoSync: Void = meta.refreshDuo()
             async let metaSync: Void = meta.autoRefresh()
             async let pbeSync: Void = meta.autoRefreshPBE()
             async let newsSync: Void = news.refresh()
             async let riotSync: Void = tracker.autoRefresh()
-            _ = await (metaSync, pbeSync, newsSync, riotSync)
+            _ = await (duoSync, metaSync, pbeSync, newsSync, riotSync)
         }
     }
 }
@@ -63,9 +64,10 @@ struct RootView: View {
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
+                async let duoSync: Void = meta.refreshDuo()
                 async let pbeSync: Void = meta.autoRefreshPBE()
                 async let newsSync: Void = news.refresh()
-                _ = await (pbeSync, newsSync)
+                _ = await (duoSync, pbeSync, newsSync)
                 try? await Task.sleep(for: .seconds(60))
             }
         }

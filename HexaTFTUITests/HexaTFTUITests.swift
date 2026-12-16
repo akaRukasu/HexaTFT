@@ -267,7 +267,7 @@ final class HexaTFTUITests: XCTestCase {
         app.launchEnvironment["HEXA_META_OFFLINE_TEST"] = "1"
         app.launchEnvironment["HEXA_LAUNCH_PUBLICATION"] = "1"
         app.launch()
-        XCTAssertTrue(app.staticTexts["PATCH 19.1c"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["PATCH 19.2"].waitForExistence(timeout: 12))
         snapshot("49-accueil")
         app.buttons["meta-kit"].tap()
         let choice = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "kit-champion:")).firstMatch

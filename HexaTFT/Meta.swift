@@ -95,7 +95,8 @@ struct MetaComp: Codable, Identifiable {
     let sourceURL: URL?
     var authored: AuthoredGuide? = nil
     var publishedPlan: PublishedMetaPlan? = nil
-    var id: String { (publishedPlan != nil ? "opgg:" : authored == nil ? "blitz:" : "hexa:") + comp_id }
+    var isDuo: Bool { sourceURL?.host == "topmeta.gg" }
+    var id: String { (isDuo ? "duo:" : publishedPlan != nil ? "opgg:" : authored == nil ? "blitz:" : "hexa:") + comp_id }
     var tier: String { stats.flatMap { [1:"S",2:"A",3:"B",4:"C",5:"D"][$0.tier] } ?? "—" }
     var style: String {
         switch strategy?.type {
@@ -223,6 +224,10 @@ struct MetaPack: Codable {
     private var loadedRadarCursors: Set<String> = []
     let context: UltimateContext?
     private let directory: URL
+    @Published private(set) var doubleUp: DuoFeed?
+    @Published private(set) var duoLoading = false
+    @Published private(set) var duoError: String?
+    private var duoAttempt: Date?
     @Published private(set) var officialPatch: String?
     private var officialChecked: Date?
     private var lastAttempt: Date?
@@ -238,6 +243,11 @@ struct MetaPack: Codable {
             live = PatchSnapshot(pack: livePack, reference: Self.bundle("live-reference"), provider: "Riot · CommunityDragon")
         }
         feedURL = DragonFeed.bundledEndpoint("HexaMetaService")
+        if directory == nil {
+            let saved: DuoFeed? = read("duo-feed.json")
+            let bundled = Self.bundle("double-up").flatMap { (html: String) in DuoFeed(html: html) }
+            doubleUp = [saved, bundled].compactMap { $0 }.max { $0.date < $1.date }
+        }
         officialPatch = read("tft-official-patch.json")
         publicMeta = read("opgg-meta.json")
         if let audience: OPGGMetaSnapshot.Audience = read("opgg-meta-audience.json") { publicMetaAudience = audience }
@@ -779,6 +789,33 @@ struct MetaPack: Codable {
         }
         try save(updated, to: "patch-live.json")
         live = updated
+    }
+
+    func refreshDuo(force: Bool = false) async {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["HEXA_META_OFFLINE_TEST"] == "1" { return }
+        #endif
+        guard !duoLoading, force || duoAttempt.map({ Date().timeIntervalSince($0) >= 300 }) != false else { return }
+        duoLoading = true
+        duoAttempt = .now
+        defer {
+            if Task.isCancelled { duoAttempt = nil }
+            duoLoading = false
+        }
+        do {
+            let incoming = try await DuoFeed.fetch()
+            try Task.checkCancellation()
+            guard doubleUp.map({ incoming.patch.compare($0.patch, options: .numeric) != .orderedAscending &&
+                incoming.date >= $0.date }) != false else { return }
+            try save(incoming, to: "duo-feed.json")
+            doubleUp = incoming
+            duoError = nil
+        } catch {
+            if !Task.isCancelled {
+                duoError = "TopMETA indisponible · dernier relevé enregistré"
+                duoAttempt = nil
+            }
+        }
     }
 
     func autoRefreshPBE() async {

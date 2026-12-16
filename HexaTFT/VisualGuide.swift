@@ -98,7 +98,7 @@ struct VisualCompositionGuide: View {
                 }
             }.pickerStyle(.segmented).accessibilityIdentifier("guide-mode")
             if comp.publishedPlan != nil, mode != "Final", !playing {
-                Text("Étapes et placements proposés par Hexa · équipe finale OP.GG").font(.caption).foregroundStyle(.secondary)
+                Text(comp.isDuo ? "Étapes Hexa · plateau final Double Up de TopMETA" : "Étapes et placements proposés par Hexa · équipe finale OP.GG").font(.caption).foregroundStyle(.secondary)
             }
             if mode == "Stades" { VisualTimeline(stage: $stage) }
             if mode == "Niveaux" {
@@ -146,7 +146,7 @@ struct VisualCompositionGuide: View {
                         if !isTraitDraft { Label("Objet cible", systemImage: "circle.dashed").foregroundStyle(hexaGold) }
                     }.font(.system(size: 10))
                     if !isTraitDraft {
-                        Text(comp.publishedPlan != nil ? "Objets cibles OP.GG. Les pointillés indiquent un objectif ou un transfert proposé par Hexa." :
+                        Text(comp.isDuo ? "Équipement Double Up de TopMETA · transferts proposés par Hexa." : comp.publishedPlan != nil ? "Objets cibles OP.GG. Les pointillés indiquent un objectif ou un transfert proposé par Hexa." :
                             comp.authored == nil ? "Icônes pleines pour les objets observés, pointillés pour les objets visés ou à transférer." : "Équipement conseillé. Les pointillés indiquent les objets à transférer au porteur final.").font(.caption2).foregroundStyle(.secondary)
                     }
                     if playing, let plan = comp.publishedPlan {

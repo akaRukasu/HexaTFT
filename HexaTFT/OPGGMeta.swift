@@ -95,6 +95,25 @@ struct OPGGMetaSnapshot: Codable {
         var setNumber: String? { (page.object(data["generation"])?["set"] as? Int).map(String.init) }
         var isAnalyzing: Bool { page.object(data["metadata"])?["newPatchAnalyzing"] as? Bool == true }
 
+        // On patch day currentPatch may still point to yesterday's archive.
+        // Match the exact active generation instead of trusting a stale label.
+        private func isCurrent(_ metadata: [String: Any], patch: String) -> Bool {
+            guard metadata["archived"] as? Bool != true, !isAnalyzing else { return false }
+            guard let active = page.object(metadata["active"]) else {
+                return metadata["currentPatch"] as? String == patch
+            }
+            guard let generation = page.object(data["generation"]),
+                  active["patch"] as? String == patch,
+                  let set = active["set"] as? Int, set == generation["set"] as? Int else { return false }
+            for field in ["artifactVersion", "runId"] {
+                if let value = active[field] as? String, value != generation[field] as? String { return false }
+            }
+            if metadata["currentPatch"] as? String == patch { return true }
+            guard let run = active["runId"] as? String, !run.isEmpty,
+                  let previous = metadata["currentPatch"] as? String else { return false }
+            return patch.compare(previous, options: .numeric) == .orderedDescending
+        }
+
         // OP.GG supplies a patch-specific roster as well as statistics. This can
         // complete the live catalogue while CommunityDragon publishes its build.
         func reference(branch: String, patch: String, officialPatch: String? = nil) -> ReferenceData? {
@@ -107,7 +126,7 @@ struct OPGGMetaSnapshot: Codable {
             guard publishedPatch == patch, let set = setNumber,
                   patch.split(separator: ".").first.map(String.init) == set,
                   let metadata = page.object(data["metadata"]),
-                  metadata["currentPatch"] as? String == patch, !isAnalyzing,
+                  isCurrent(metadata, patch: patch),
                   let timestamp = metadata["updatedAt"] as? String,
                   let date = OPGGTracker.timestampDate(timestamp), date <= .now.addingTimeInterval(300) else { return nil }
             var entries: [String: ReferenceEntry] = [:]
@@ -144,7 +163,7 @@ struct OPGGMetaSnapshot: Codable {
                   patch == nil || patch == version,
                   reference.version.hasPrefix(branch + "."),
                   let metadata = page.object(data["metadata"]),
-                  metadata["currentPatch"] as? String == version,
+                  isCurrent(metadata, patch: version),
                   metadata["newPatchAnalyzing"] as? Bool != true,
                   metadata["sliceApplied"] as? Bool == true,
                   let timestamp = metadata["updatedAt"] as? String,
@@ -221,6 +240,9 @@ struct OPGGMetaSnapshot: Codable {
 extension MetaComp {
     func suggestedPublicBoard(reference: ReferenceData?) -> GuideBoard? {
         guard let plan = publishedPlan, let reference, !units.isEmpty else { return nil }
+        if isDuo, let positions = units_positions {
+            return GuideBoard(units: units, positions: positions, sourceLabel: "Plateau Double Up · TopMETA", sample: nil, isFinal: true)
+        }
         return GuideBoard(units: units, positions: Self.suggestedPositions(units: units, frontline: plan.frontline, reference: reference),
                           sourceLabel: "Unités OP.GG · placement indicatif Hexa", sample: nil, isFinal: true)
     }

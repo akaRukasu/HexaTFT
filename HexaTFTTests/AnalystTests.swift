@@ -46,28 +46,28 @@ final class AnalystTests: XCTestCase {
     @MainActor func testInstalledCacheFollowsLivePublicationAcrossClientBuildsAndDelayedNotes() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
-        var build = "16.23.1"
-        var page = try rolloverPage(patch: "19.1b", set: 19)
+        var build = "16.24.1"
+        var page = try rolloverPage(patch: "19.1c", set: 19)
         let services = MetaStore.RefreshServices(latestOfficialPatch: { "19.1" }, liveEUW: { build },
             reference: { _ in throw DataIssue.invalid("Indisponible") }, publicMeta: { _ in page })
         let previous = MetaStore(directory: dir, refreshServices: services)
         await previous.refresh(reference: nil)
-        XCTAssertEqual(previous.currentPublicMeta?.pack.patch, "19.1b")
+        XCTAssertEqual(previous.currentPublicMeta?.pack.patch, "19.1c")
         let updated = MetaStore(directory: dir, refreshServices: services)
-        build = "16.24.1"
+        build = "16.24.2"
         let url = try XCTUnwrap(Bundle.main.url(forResource: "launch-meta", withExtension: "json"))
         let seed = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: url))
         page = try XCTUnwrap(OPGGMetaSnapshot.Page(try XCTUnwrap(seed["page"])))
         await updated.autoRefresh(returningToApp: true)
-        XCTAssertEqual(updated.currentPublicMeta?.pack.patch, "19.1c")
-        XCTAssertEqual(updated.currentPublicMeta?.pack.data.count, 45)
+        XCTAssertEqual(updated.currentPublicMeta?.pack.patch, "19.2")
+        XCTAssertEqual(updated.currentPublicMeta?.pack.data.count, 43)
         XCTAssertEqual(updated.currentPublicMeta?.build, "16.24")
-        page = try rolloverPage(patch: "19.2", set: 19)
+        page = try rolloverPage(patch: "19.3", set: 19)
         await updated.refresh(reference: nil)
-        XCTAssertEqual(updated.detectedPatch, "19.2")
+        XCTAssertEqual(updated.detectedPatch, "19.3")
         page = try rolloverPage(patch: "19.1c", set: 19)
         await updated.refresh(reference: nil)
-        XCTAssertEqual(MetaStore(directory: dir).currentPublicMeta?.pack.patch, "19.2")
+        XCTAssertEqual(MetaStore(directory: dir).currentPublicMeta?.pack.patch, "19.3")
     }
 
     @MainActor func testNativeLiveOPGGPageContainsUsableGuides() async throws {
@@ -91,6 +91,33 @@ final class AnalystTests: XCTestCase {
         print("HEXA OP.GG · EUW \(euw) · \(patch) · \(feed.pack.data.count) compositions · \(feed.publishedAt)")
     }
 
+    func testDuoFeedUsesOnlyDoubleUpBoardsAndRejectsOtherQueues() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "double-up", withExtension: "json"))
+        let html = try JSONDecoder().decode(String.self, from: Data(contentsOf: url))
+        let duo = try XCTUnwrap(DuoFeed(html: html))
+        XCTAssertEqual(duo.patch, "19.2")
+        XCTAssertEqual(duo.comps.count, 45)
+        for comp in duo.comps {
+            XCTAssertTrue(comp.isDuo)
+            let route = try XCTUnwrap(OPGGProgression(comp: comp, reference: duo.reference))
+            XCTAssertEqual(route.steps.count, Stage.allCases.count)
+            XCTAssertEqual(route.steps[.end]?.board.positions.map(\.board_position), comp.units_positions?.map(\.board_position))
+            XCTAssertTrue(comp.units.allSatisfy { duo.reference.champion(key: $0.name) != nil })
+        }
+        XCTAssertNil(DuoFeed(html: html.replacingOccurrences(of: #"\"queue\":1160"#, with: #"\"queue\":1100"#)))
+    }
+
+    func testStalePatchLabelRequiresMatchingActiveGeneration() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "launch-meta", withExtension: "json"))
+        let seed = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: url))
+        let source = try XCTUnwrap(seed["page"])
+        let bad = source.replacingOccurrences(of: #"\"active\":{\"artifactVersion\":\"set19-v48\""#,
+                                              with: #"\"active\":{\"artifactVersion\":\"set19-v47\""#)
+        XCTAssertNotEqual(source, bad)
+        let page = try XCTUnwrap(OPGGMetaSnapshot.Page(bad))
+        XCTAssertNil(page.validatedRoster(branch: "16.24", patch: "19.2"))
+    }
+
     func testReleasePublicationOpensWithRealCompleteCompositions() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "launch-meta", withExtension: "json"))
         let seed = try JSONDecoder().decode([String:String].self, from: Data(contentsOf: url))
@@ -98,7 +125,7 @@ final class AnalystTests: XCTestCase {
         let patch = try XCTUnwrap(seed["patch"]), build = try XCTUnwrap(seed["build"])
         let ref = try XCTUnwrap(page.reference(branch: build, patch: patch, officialPatch: patch))
         let feed = try XCTUnwrap(page.snapshot(reference: ref, branch: build, patch: patch))
-        XCTAssertEqual(feed.pack.data.count, 45, "One source board repeats a champion and is excluded")
+        XCTAssertEqual(feed.pack.data.count, 43, "One source board repeats a champion and is excluded")
         for comp in feed.pack.data {
             let route = try XCTUnwrap(OPGGProgression(comp: comp, reference: ref), comp.comp_id)
             for stage in Stage.allCases {
