@@ -7,6 +7,12 @@ struct DuoFeed: Codable {
     let reference: ReferenceData
     let comps: [MetaComp]
 
+    func supersedes(_ previous: DuoFeed?) -> Bool {
+        guard let previous else { return true }
+        let order = patch.compare(previous.patch, options: .numeric)
+        return order == .orderedDescending || (order == .orderedSame && date > previous.date)
+    }
+
     static func fetch() async throws -> DuoFeed {
         let data = try await DragonFeed.get(source, max: 8_000_000)
         return try await Task.detached(priority: .utility) {
@@ -69,6 +75,11 @@ struct DuoFeed: Codable {
         for row in table.rows {
             guard row["queue"] as? Int == 1160, let scope = row["patch_scope"] as? [String: Any],
                   scope["patch"] as? String == patch, scope["pure"] as? Bool == true,
+                  let board = row["final_board"] as? [[String: Any]], !board.isEmpty,
+                  board.allSatisfy({ unit in
+                      guard let champ = unit["champion"] as? [String: Any], let path = champ["icon_path"] as? String else { return false }
+                      return path.contains("/set" + set + "/")
+                  }),
                   let stamp = row["scope_built_at"] as? String,
                   let built = OPGGTracker.timestampDate(stamp), built <= Date.now.addingTimeInterval(300),
                   let comp = roster.parse(row, patch: patch) else { continue }

@@ -291,6 +291,15 @@ final class HexaTFTUITests: XCTestCase {
         snapshot("54-tactique-duo")
         app.segmentedControls["guide-mode"].buttons["Final"].tap()
         XCTAssertGreaterThan(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "board-unit-")).count, 3)
+        let carrier = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "equipment-unit-")).firstMatch
+        reveal(carrier, in: app)
+        carrier.tap()
+        XCTAssertTrue(app.staticTexts["equipment-champion-title"].waitForExistence(timeout: 8))
+        let replacement = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "swap-item-")).firstMatch
+        XCTAssertTrue(replacement.waitForExistence(timeout: 8))
+        snapshot("55-plan-b")
+        replacement.tap()
+        XCTAssertTrue(app.navigationBars["Objet de secours"].waitForExistence(timeout: 8))
     }
     @MainActor func testSet19CompanionStartsWithPublishedPlansAndShowsCarryEquipment() {
         let app = XCUIApplication()

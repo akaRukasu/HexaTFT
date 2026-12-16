@@ -18,7 +18,7 @@ struct MetaView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var tracker: TrackerStore
     @State private var query = ""
-    @State private var duo = false
+    @SceneStorage("hexa.meta.doubleUp") private var duo = false
     @State private var searching = false
     @State private var favorites = false
     @State private var style = "Tous"
@@ -241,7 +241,15 @@ struct MetaView: View {
                 if let previous = meta.latestArchivedPublicMeta {
                     archivedPublicComps(previous.snapshot, catalogue: previous.catalogue)
                 }
-                legacyReadings(snapshot, readings: readings, catalogue: catalogue, compatible: compatible, includesArchives: includesArchives)
+                if compatible && !meta.hasPendingLiveBuild {
+                    legacyReadings(snapshot, readings: readings, catalogue: catalogue, compatible: true, includesArchives: includesArchives)
+                } else {
+                    DisclosureGroup("Archives multisources · patch " + snapshot.patch, isExpanded: $showPastReadings) {
+                        if showPastReadings {
+                            legacyReadings(snapshot, readings: readings, catalogue: catalogue, compatible: false, includesArchives: includesArchives)
+                        }
+                    }
+                }
             }
         }
     }

@@ -118,6 +118,56 @@ final class AnalystTests: XCTestCase {
         print("HEXA Double Up · \(feed.patch) · \(feed.comps.count) compositions · \(feed.date)")
     }
 
+    @MainActor func testDuoRefreshMovesToNewPatchRejectsOlderPagesAndRestoresCache() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "double-up", withExtension: "json"))
+        let html = try JSONDecoder().decode(String.self, from: Data(contentsOf: url))
+        let original = try XCTUnwrap(DuoFeed(html: html))
+        var publication = original
+        let store = MetaStore(directory: dir, refreshServices: .init(doubleUp: { publication }))
+        await store.refreshDuo()
+        XCTAssertEqual(store.doubleUp?.patch, "19.2")
+        publication = try XCTUnwrap(DuoFeed(html: html.replacingOccurrences(of: #"\"19.2\""#, with: #"\"19.3\""#)))
+        await store.refreshDuo(force: true)
+        XCTAssertEqual(store.doubleUp?.patch, "19.3")
+        publication = original
+        await store.refreshDuo(force: true)
+        XCTAssertEqual(store.doubleUp?.patch, "19.3")
+        XCTAssertEqual(MetaStore(directory: dir).doubleUp?.patch, "19.3")
+        XCTAssertNil(DuoFeed(html: html.replacingOccurrences(of: #"\"19.2\""#, with: #"\"20.1\""#)))
+    }
+
+    @MainActor func testAutomaticRefreshWaitsForPublicationAndUpgradesAfterSetChange() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var published = try rolloverPage(patch: "19.2", set: 19)
+        var official = "19.2"
+        var client = "16.24.1"
+        let services = MetaStore.RefreshServices(latestOfficialPatch: { official }, liveEUW: { client },
+            reference: { _ in throw DataIssue.invalid("En attente") }, publicMeta: { _ in published })
+        let first = MetaStore(directory: dir, refreshServices: services)
+        await first.autoRefresh()
+        XCTAssertEqual(first.currentPublicMeta?.pack.patch, "19.2")
+        official = "20.1"
+        client = "17.3.1"
+        let waiting = MetaStore(directory: dir, refreshServices: services)
+        await waiting.autoRefresh(returningToApp: true)
+        XCTAssertEqual(waiting.detectedPatch, "20.1")
+        XCTAssertNil(waiting.currentPublicMeta)
+        XCTAssertEqual(waiting.latestArchivedPublicMeta?.snapshot.pack.patch, "19.2")
+        published = try rolloverPage(patch: "20.1", set: 20)
+        let updated = MetaStore(directory: dir, refreshServices: services)
+        await updated.autoRefresh(returningToApp: true)
+        XCTAssertEqual(updated.currentPublicMeta?.pack.patch, "20.1")
+        XCTAssertEqual(updated.currentPublicMeta?.pack.set, "20")
+        XCTAssertNotNil(updated.live?.reference?.champion(key: "TFT20_Carry"))
+        XCTAssertNil(updated.live?.reference?.champion(key: "TFT19_Carry"))
+        published = try rolloverPage(patch: "19.2", set: 19)
+        await updated.refresh(reference: nil)
+        XCTAssertEqual(updated.currentPublicMeta?.pack.patch, "20.1")
+    }
+
     func testDuoFeedUsesOnlyDoubleUpBoardsAndRejectsOtherQueues() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "double-up", withExtension: "json"))
         let html = try JSONDecoder().decode(String.self, from: Data(contentsOf: url))

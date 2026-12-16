@@ -195,6 +195,7 @@ struct MetaPack: Codable {
             let revision = try await DragonFeed.build(at: branch)
             return try await DragonFeed.reference(branch: branch, revision: revision, set: nil)
         }
+        var doubleUp: () async throws -> DuoFeed = { try await DuoFeed.fetch() }
         var publicMeta: (OPGGMetaSnapshot.Audience) async -> OPGGMetaSnapshot.Page? = { await OPGGMetaSnapshot.fetch(audience: $0) }
     }
     private let refreshServices: RefreshServices
@@ -244,11 +245,9 @@ struct MetaPack: Codable {
             live = PatchSnapshot(pack: livePack, reference: Self.bundle("live-reference"), provider: "Riot · CommunityDragon")
         }
         feedURL = DragonFeed.bundledEndpoint("HexaMetaService")
-        if directory == nil {
-            let saved: DuoFeed? = read("duo-feed.json")
-            let bundled = Self.bundle("double-up").flatMap { (html: String) in DuoFeed(html: html) }
-            doubleUp = [saved, bundled].compactMap { $0 }.max { $0.date < $1.date }
-        }
+        doubleUp = read("duo-feed.json")
+        if directory == nil, let html: String = Self.bundle("double-up"), let bundled = DuoFeed(html: html),
+           bundled.supersedes(doubleUp) { doubleUp = bundled }
         officialPatch = read("tft-official-patch.json")
         publicMeta = read("opgg-meta.json")
         if let audience: OPGGMetaSnapshot.Audience = read("opgg-meta-audience.json") { publicMetaAudience = audience }
@@ -796,7 +795,11 @@ struct MetaPack: Codable {
         #if DEBUG
         if ProcessInfo.processInfo.environment["HEXA_META_OFFLINE_TEST"] == "1" { return }
         #endif
-        guard !duoLoading, force || duoAttempt.map({ Date().timeIntervalSince($0) >= 300 }) != false else { return }
+        let waitingForPatch = detectedPatch.map { current in
+            doubleUp.map { current.compare($0.patch, options: .numeric) == .orderedDescending } ?? true
+        } ?? false
+        let interval: TimeInterval = waitingForPatch ? 60 : 300
+        guard !duoLoading, force || duoAttempt.map({ Date().timeIntervalSince($0) >= interval }) != false else { return }
         duoLoading = true
         duoAttempt = .now
         defer {
@@ -804,10 +807,16 @@ struct MetaPack: Codable {
             duoLoading = false
         }
         do {
-            let incoming = try await DuoFeed.fetch()
+            let incoming = try await refreshServices.doubleUp()
             try Task.checkCancellation()
-            guard doubleUp.map({ incoming.patch.compare($0.patch, options: .numeric) != .orderedAscending &&
-                incoming.date >= $0.date }) != false else { return }
+            guard incoming.supersedes(doubleUp) else {
+                if incoming.patch == doubleUp?.patch && incoming.date == doubleUp?.date {
+                    duoError = nil
+                } else {
+                    duoError = "TopMETA a renvoyé un relevé plus ancien. Le dernier relevé vérifié reste affiché."
+                }
+                return
+            }
             try save(incoming, to: "duo-feed.json")
             doubleUp = incoming
             duoError = nil
